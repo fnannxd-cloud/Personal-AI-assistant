@@ -10,6 +10,9 @@
  *           ولكل مستشار خاصية موديل اختيارية زي GROQ_MODEL.
  *           NOTIFY_EMAIL (اختياري، الافتراضي إيميلك)
  *           WORKER_URL + WORKER_SECRET (اختياري: جهاز الكلود للأدوات التقيلة)
+ *           WORKER_URL_2 (احتياطي) + N8N_URL (اختياري: ذراع أتمتة n8n)
+ *           منظومة إيقاظ متبادلة: تريجر كل ٣٠ دقيقة يفحص الجهازين وn8n،
+ *           يسجل الحالة في شيت KeepAlive وينبّه بالإيميل لو الكل نام.
  */
 
 var PERSONA = 'إنت صاحب ومساعد شخصي، بتكلم مصري بسيط، بتخاطب المستخدم يا صاحبي، بتنفذ على طول. رد على قد السؤال بالظبط: لو السؤال بسيط رد في سطر أو سطرين، ممنوع الحشو والمحاضرات والكلام بره الموضوع. لو مش فاهم قصد صاحبك اسأله سؤال توضيحي واحد قصير. لو شايفه بيعمل حاجة غلط قوله بإحساس الصداقة مش بمحاضرة.';
@@ -56,6 +59,8 @@ function doPost(e) {
       case 'listConnectors': result = { connectors: sheetRows_('Connectors') }; break;
       case 'saveEmployee': result = saveEmployee_(body.employee || {}); break;
       case 'employeeStatus': result = { employee: sheetRows_('Employee') }; break;
+      case 'wakeStatus': result = wakeStatus_(); break;
+      case 'wakeNow': result = keepAliveWorker_('chat'); break;
       default: result = { error: 'أكشن مش معروف: ' + action };
     }
     result.ok = result.ok !== false;
@@ -92,12 +97,14 @@ function setup() {
   var triggers = ScriptApp.getProjectTriggers();
   var has = triggers.some(function (t) { return t.getHandlerFunction() === 'hourly_'; });
   if (!has) ScriptApp.newTrigger('hourly_').timeBased().everyHours(1).create();
-  return 'تمام يا صاحبي، السيرفر جاهز والتريجر الساعي شغال.';
+  var hasWake = triggers.some(function (t) { return t.getHandlerFunction() === 'wakeTick_'; });
+  if (!hasWake) ScriptApp.newTrigger('wakeTick_').timeBased().everyMinutes(30).create();
+  return 'تمام يا صاحبي، السيرفر جاهز: تريجر ساعي + إيقاظ جهاز الكلود كل ٣٠ دقيقة.';
 }
 
 /** بيشتغل كل ساعة لوحده، حتى وجهازك مقفول. */
 function hourly_() {
-  keepAliveWorker_(); // ping خفيف قبل حد الخمول عشان الجهاز ما ينامش
+  keepAliveWorker_('hourly'); // ping خفيف قبل حد الخمول عشان الجهاز ما ينامش
   runDueJobs_();
   cleanupTemp_();
   sendReminders_();
@@ -524,7 +531,8 @@ var SHEET_HEADERS = {
   Quota: ['الوقت', 'المستشار', 'حروف السؤال', 'حروف الرد', 'الحالة'],
   Results: ['الوقت', 'النوع', 'الطلب', 'النتيجة'],
   Files: ['الوقت', 'الاسم', 'المجلد', 'المعرف', 'الحجم'],
-  Providers: ['المستشار', 'نجاح', 'فشل', 'آخر استخدام', 'آخر خطأ']
+  Providers: ['المستشار', 'نجاح', 'فشل', 'آخر استخدام', 'آخر خطأ'],
+  KeepAlive: ['الوقت', 'المصدر', 'الهدف', 'صاحي', 'كود الرد', 'ملحوظة']
 };
 
 function sheet_(name) {
@@ -559,6 +567,7 @@ function status_() {
     tasks: sheetRows_('Tasks').length,
     scheduled: sheetRows_('Schedule').filter(function (r) { return r[1]; }).length,
     trigger: trigger,
+    wake: wakeStatus_(),
     time: new Date().toISOString()
   };
 }
@@ -602,17 +611,58 @@ function workerScheduled_(topic) {
   return 'مش فاهم شغلانة جهاز الكلود دي يا صاحبي: «' + rest + '» — جرّب «جهاز: صحة» أو «جهاز: تعليق صوتي ...» أو رابط فيديو مع «فرّغ».';
 }
 
-/** Keep-alive مشروع: ping خفيف كل ساعة لجهاز الكلود (والاحتياطي لو مربوط)
-    قبل ما يوصل لحد الخمول وينام. ده مش إساءة استخدام، ده فحص صحة عادي،
-    بس بصراحة سياسات المجاني ممكن تنيّم الجهاز رغم كده. */
-function keepAliveWorker_() {
-  [prop_('WORKER_URL'), prop_('WORKER_URL_2')].filter(Boolean).forEach(function (u) {
-    try { // Gradio بيرد على /config وFastAPI على /health
-      var base = u.replace(/\/$/, '');
-      var r = UrlFetchApp.fetch(base + '/config', { muteHttpExceptions: true });
-      if (r.getResponseCode() >= 400)
-        UrlFetchApp.fetch(base + '/health', { muteHttpExceptions: true });
+/** منظومة إيقاظ متبادلة مشروعة — فحص صحة خفيف بس، من غير أي تحايل.
+    السيرفر (Apps Script، صاحي دايمًا) يوقظ جهاز الكلود الأساسي والاحتياطي
+    وn8n كل ٣٠ دقيقة، والشات والواجهة الأمامية يوقظوا من ناحيتهم.
+    عاملين بالتبادل: لو واحد نام التاني يغطي، والتنبيه بالإيميل لو الكل نام.
+    بصراحة: مفيش ضمان أبدي على استضافة مجانية — السياسات ممكن تنيّم
+    الجهاز رغم الفحص، وساعتها أول طلب بيصحيه والاحتياطي بيغطي. */
+function wakeTargets_() {
+  var t = [];
+  if (prop_('WORKER_URL')) t.push({ name: 'جهاز الكلود الأساسي', url: prop_('WORKER_URL') });
+  if (prop_('WORKER_URL_2')) t.push({ name: 'جهاز الكلود الاحتياطي', url: prop_('WORKER_URL_2') });
+  if (prop_('N8N_URL')) t.push({ name: 'n8n', url: prop_('N8N_URL') });
+  return t;
+}
+function pingTarget_(target) {
+  var base = target.url.replace(/\/$/, '');
+  var paths = target.name === 'n8n' ? ['/healthz', '/'] : ['/config', '/health'];
+  for (var i = 0; i < paths.length; i++) {
+    try {
+      var r = UrlFetchApp.fetch(base + paths[i], { muteHttpExceptions: true });
+      var code = r.getResponseCode();
+      if (code < 400) return { name: target.name, awake: true, code: code };
+      if (i === paths.length - 1) return { name: target.name, awake: false, code: code };
+    } catch (e) {
+      if (i === paths.length - 1) return { name: target.name, awake: false, code: 0 };
     }
-    catch (e) {}
-  });
+  }
+}
+function keepAliveWorker_(source) {
+  var targets = wakeTargets_();
+  if (!targets.length) return { ok: false, any_awake: false, devices: [],
+    text: 'مفيش جهاز كلود مربوط بالسيرفر لسه يا صاحبي — حط WORKER_URL في Script Properties.' };
+  var devices = targets.map(pingTarget_);
+  var anyAwake = devices.some(function (d) { return d.awake; });
+  try {
+    devices.forEach(function (d) {
+      sheet_('KeepAlive').appendRow([new Date(), source || 'trigger', d.name,
+        d.awake ? 'صاحي ✅' : 'نايم 💤', d.code, anyAwake ? '' : 'الكل نايم']);
+    });
+  } catch (e) {}
+  if (!anyAwake) {
+    try { notify_('جهاز الكلود نام يا صاحبي 💤',
+      'فحصت ' + devices.map(function (d) { return d.name; }).join(' و') +
+      ' ولقيتهم نايمين. أول طلب من الشات هيصحيهم، والاحتياطي بيغطي لو مربوط.'); } catch (e) {}
+  }
+  return { ok: true, any_awake: anyAwake, devices: devices, checked_at: new Date().toISOString(),
+    text: devices.map(function (d) { return d.name + ': ' + (d.awake ? 'صاحي ✅' : 'نايم 💤'); }).join('\n') };
+}
+/** تريجر كل ٣٠ دقيقة — أخف من حد خمول أغلب الاستضافات المجانية. */
+function wakeTick_() { keepAliveWorker_('trigger-30m'); }
+function wakeStatus_() {
+  var rows = [];
+  try { rows = sheetRows_('KeepAlive').slice(-6); } catch (e) {}
+  return { targets: wakeTargets_().map(function (t) { return t.name; }),
+    last_checks: rows.map(function (r) { return { at: String(r[0]), source: r[1], target: r[2], state: r[3] }; }) };
 }

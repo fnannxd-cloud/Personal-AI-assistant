@@ -6,6 +6,10 @@
 //   WORKER_URL_2      رابط الجهاز الاحتياطي (اختياري)
 //   WORKER_SECRET     كلمة سر الأجهزة
 //   FRONTDOOR_SECRET  كلمة سر الواجهة (اللي الشات بيبعتها)
+//   N8N_URL           رابط n8n (اختياري، بيتصحى مع الأجهزة)
+// منظومة إيقاظ متبادلة: الواجهة دي serverless صاحية دايمًا، كرونها
+// يفحص الجهازين وn8n، و/health و/wake يوقظوا عند الطلب. مفيش ضمان
+// أبدي على المجاني، بس عاملين بالتبادل + إيقاظ عند أول طلب.
 
 export default {
   async fetch(request, env) {
@@ -19,7 +23,7 @@ export default {
 
     const given = request.headers.get("X-Worker-Token") ||
       (request.headers.get("Authorization") || "").replace("Bearer ", "");
-    if (url.pathname !== "/health" && env.FRONTDOOR_SECRET && given !== env.FRONTDOOR_SECRET) {
+    if (!["/health","/wake"].includes(url.pathname) && env.FRONTDOOR_SECRET && given !== env.FRONTDOOR_SECRET) {
       return Response.json({ ok: false, error: "توكن غلط يا صاحبي" },
         { status: 401, headers: cors });
     }
@@ -30,20 +34,28 @@ export default {
         { status: 503, headers: cors });
     }
 
-    // /health من الواجهة نفسها فورًا + فحص الأجهزة في الخلفية (keep-alive)
-    if (url.pathname === "/health") {
-      const checks = await Promise.all(devices.map(async (d) => {
-        try {
-          // Gradio بيرد على /config وFastAPI على /health
-          let r = await fetch(d.replace(/\/$/, "") + "/config",
-            { signal: AbortSignal.timeout(8000) });
-          if (!r.ok) r = await fetch(d.replace(/\/$/, "") + "/health",
-            { signal: AbortSignal.timeout(8000) });
-          return { device: d, awake: r.ok };
-        } catch { return { device: d, awake: false }; }
+    // /health و/wake: فحص + إيقاظ الجهازين وn8n، وحالة صريحة
+    if (url.pathname === "/health" || url.pathname === "/wake") {
+      const targets = devices.map((d) => ({ name: "worker", url: d }));
+      if (env.N8N_URL) targets.push({ name: "n8n", url: env.N8N_URL });
+      const checks = await Promise.all(targets.map(async (t) => {
+        const base = t.url.replace(/\/$/, "");
+        const paths = t.name === "n8n" ? ["/healthz", "/"] : ["/config", "/health"];
+        const t0 = Date.now();
+        for (const path of paths) {
+          try {
+            const r = await fetch(base + path, { signal: AbortSignal.timeout(15000) });
+            if (r.ok) return { name: t.name, device: t.url, awake: true,
+              ms: Date.now() - t0 };
+          } catch {}
+        }
+        return { name: t.name, device: t.url, awake: false, ms: Date.now() - t0 };
       }));
       return Response.json({ ok: true, frontdoor: "awake",
-        devices: checks, any_awake: checks.some((c) => c.awake) }, { headers: cors });
+        checked_at: new Date().toISOString(), devices: checks,
+        any_awake: checks.some((c) => c.awake),
+        note: "عاملين بالتبادل + إيقاظ عند أول طلب؛ مفيش ضمان أبدي على المجاني" },
+        { headers: cors });
     }
 
     const body = request.method === "POST" ? await request.arrayBuffer() : undefined;
@@ -71,11 +83,16 @@ export default {
 
   // Cron كل ١٠ دقايق (من إعدادات الـ Worker): ping خفيف قبل حد الخمول
   async scheduled(event, env, ctx) {
-    const devices = [env.WORKER_URL, env.WORKER_URL_2].filter(Boolean);
-    ctx.waitUntil(Promise.all(devices.map(async (d) => {
-      const base = d.replace(/\/$/, "");
-      const r = await fetch(base + "/config").catch(() => null);
-      if (!r || !r.ok) await fetch(base + "/health").catch(() => null);
+    const targets = [env.WORKER_URL, env.WORKER_URL_2].filter(Boolean)
+      .map((d) => ({ name: "worker", url: d }));
+    if (env.N8N_URL) targets.push({ name: "n8n", url: env.N8N_URL });
+    ctx.waitUntil(Promise.all(targets.map(async (t) => {
+      const base = t.url.replace(/\/$/, "");
+      const paths = t.name === "n8n" ? ["/healthz", "/"] : ["/config", "/health"];
+      for (const path of paths) {
+        const r = await fetch(base + path).catch(() => null);
+        if (r && r.ok) break;
+      }
     })));
   },
 };

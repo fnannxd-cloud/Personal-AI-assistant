@@ -1361,14 +1361,55 @@ async function workerTool(name,args,ms){
   }catch(e){lastErr=e;
    if(/401|403|توكن|كلمة سر/.test(e.message))throw e;}}
  throw lastErr||new Error('جهاز الكلود مش مربوط يا صاحبي');}
+/* منظومة إيقاظ متبادلة: الشات يفحص ويوقظ الجهازين كل ١٠ دقايق وهو
+   مفتوح، والسيرفر السحابي يوقظ كل ٣٠ دقيقة والجهاز مقفول، والواجهة
+   الأمامية serverless صاحية دايمًا. عاملين بالتبادل، وتنبيه لو نام.
+   بصراحة مفيش ضمان أبدي على المجاني، بس أول طلب بيصحي والاحتياطي يغطي. */
+async function wakeCheck(source){
+ const devs=workerDevices();if(!devs.length)return null;
+ const checks=await Promise.all(devs.map(async(d,i)=>{
+  const t0=Date.now();
+  for(const path of ['/config','/health','/wake']){
+   try{const r=await fetchT(d.url+path,{},15000);
+    if(r.ok)return{name:i?'الاحتياطي':'الأساسي',awake:true,ms:Date.now()-t0};}
+   catch(e){}}
+  return{name:i?'الاحتياطي':'الأساسي',awake:false,ms:Date.now()-t0};}));
+ const any=checks.some(c=>c.awake);
+ const rec={at:new Date().toISOString(),source:source||'chat',any_awake:any,devices:checks};
+ store.set('wakeStatus',rec);
+ if(!any&&typeof Notification!=='undefined'&&Notification.permission==='granted')
+  try{new Notification('جهاز الكلود نام يا صاحبي 💤',
+   {body:'أول طلب هيصحيه، والاحتياطي بيغطي لو مربوط.'});}catch(e){}
+ return rec;}
+function wakeStatusText(rec){
+ if(!workerDevices().length)return 'جهاز الكلود مش مربوط أصلًا يا صاحبي — اربطه من ➕ ← 🖥️ وبعدها منظومة الإيقاظ تشتغل: السيرفر يوقظه كل ٣٠ دقيقة والشات كل ١٠ دقايق وهو مفتوح.';
+ if(!rec)return 'لسه ما فحصتش يا صاحبي، قولي «صحّي الجهاز» وأفحص وأوقظ دلوقتي.';
+ return 'حالة جهاز الكلود يا صاحبي:\n'+rec.devices.map(c=>
+  (c.name==='الأساسي'?'🖥️ الأساسي':'🖥️ الاحتياطي')+': '+(c.awake?'صاحي ✅':'نايم 💤')+
+  ' ('+Math.round(c.ms/100)/10+' ثانية)').join('\n')+
+  '\nآخر فحص: '+new Date(rec.at).toLocaleString('ar-EG')+
+  '\nمنظومة الإيقاظ: السيرفر السحابي كل ٣٠ دقيقة + الشات كل ١٠ دقايق وهو مفتوح + الواجهة الأمامية صاحية دايمًا، وعاملين بالتبادل. بصراحة مفيش ضمان أبدي على المجاني، بس أول طلب بيصحيه والاحتياطي بيغطي.';}
+async function wakeReply(q,pair){
+ const rec=await wakeCheck(/صح|ايقظ|أيقظ|wake/i.test(q)?'chat-wake':'chat-check');
+ /* السيرفر كمان يوقظ من ناحيته لو مربوط */
+ try{const c=store.get('cloud',{});if(c.url)cloudCall('wakeNow',{});}catch(e){}
+ return reply(wakeStatusText(rec),pair);}
+let wakeTimer=null;
+function startWakeLoop(){
+ if(wakeTimer||!workerDevices().length)return;
+ wakeTimer=setInterval(()=>{if(!document.hidden)wakeCheck('chat-loop');},10*60*1000);
+ document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)wakeCheck('chat-visible');});}
 function workerWarmup(){ /* ping خفيف أول ما الشات يفتح، قبل حد الخمول مش بعده */
  const devs=workerDevices();if(!devs.length)return;
  let shown=null;const slow=setTimeout(()=>{shown=createPending(null,'جهاز الكلود بيجهّز نفسه…');},2500);
- Promise.all(devs.map(async d=>{
-   try{const k=await workerKind(d);
-    await fetch(d.url+(k==='gradio'?'/config':'/health'));}catch(e){}}))
-  .then(()=>{clearTimeout(slow);if(shown&&!shown.finished){shown.finish('جهاز الكلود صاحي وجاهز يا صاحبي 🖥️');
-   setTimeout(()=>shown.el.remove(),2500);}});}
+ wakeCheck('chat-open').then(rec=>{
+  clearTimeout(slow);
+  if(shown&&!shown.finished){
+   shown.finish(rec&&rec.any_awake?'جهاز الكلود صاحي وجاهز يا صاحبي 🖥️':
+    'جهاز الكلود نايم وبيصحى دلوقتي يا صاحبي 💤 أول طلب هيكمل إيقاظه.');
+   setTimeout(()=>shown.el.remove(),2500);}
+  startWakeLoop();});}
 async function workerImageOp(q,pair){
  return taskReply('بيشتغل على الصورة في جهاز الكلود',['بيبعت الصورة لجهاز الكلود','بيقص الحواف بدقة ISNet','بيظبط الإضاءة والألوان'],async()=>{
   const file=lastImage.file||await (await fetch(lastImage.url)).blob();
@@ -1769,6 +1810,7 @@ async function process(q,pair,p){
  if(/درب نفسك|درّب نفسك|اتدرب من المستشار|علم نفسك من المستشار/.test(normQ(q)))return trainSelf(q,pair);
  if(/اعمل حساب الموظف|هوية الموظف|جهز الموظف|انشئ حساب.*موظف|أنشئ حساب.*موظف/.test(normQ(q))&&!/افتح حساب الموظف|سجل|يدخل|دخول/.test(normQ(q)))return employeeSetupReply(pair);
  {const sq=sessionStatusQuestionReply(q,pair);if(sq)return sq;}
+ if(/حالة النوم|صاحي ولا نايم|الجهاز صاحي|الجهاز نايم|صحي الجهاز|صحّي الجهاز|ايقظ الجهاز|أيقظ الجهاز|حالة جهاز الكلود/.test(normQ(q)))return wakeReply(q,pair);
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
