@@ -94,7 +94,7 @@ function planTask_(body) {
   for (var i = 0; i < chain.length; i++) {
     try {
       auditPrivacy_(sensitivity, chain[i].name, 'sent-sanitized');
-      var out = callAdvisor_(chain[i], safePrompt);
+      var out = callAdvisor_(chain[i], safePrompt, { tier: 'strong' });
       var m = String(out.text || '').match(/\{[\s\S]*\}/);
       if (!m) continue;
       var plan = sanitizePlan_(JSON.parse(m[0]));
@@ -230,7 +230,7 @@ function hourly_() {
 /* ---------------- الشات والمستشارين ---------------- */
 
 var ADVISORS = [
-  { name: 'Gemini', keyProp: 'GEMINI_API_KEY', modelProp: 'GEMINI_MODEL', model: 'gemini-3.8-flash', models: ['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'], kind: 'gemini', free: true, trust: 'trusted', freeNote: 'مجاني بحدود يومية لكل موديل' },
+  { name: 'Gemini', keyProp: 'GEMINI_API_KEY', modelProp: 'GEMINI_MODEL', model: 'gemini-3.5-flash-lite', models: ['gemini-3.5-flash-lite','gemini-2.5-flash-lite','gemini-3.8-flash','gemini-2.5-flash'], fastModels: ['gemini-3.5-flash-lite','gemini-2.5-flash-lite','gemini-3.8-flash','gemini-2.5-flash'], strongModels: ['gemini-2.5-pro','gemini-3.8-flash','gemini-2.5-flash','gemini-3.5-flash-lite'], kind: 'gemini', free: true, trust: 'trusted', freeNote: 'مجاني بحدود يومية لكل موديل' },
   { name: 'Groq', keyProp: 'GROQ_API_KEY', modelProp: 'GROQ_MODEL', model: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'مجاني بحدود' },
   { name: 'Cerebras', keyProp: 'CEREBRAS_API_KEY', modelProp: 'CEREBRAS_MODEL', model: 'llama-3.3-70b', url: 'https://api.cerebras.ai/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'مجاني بحدود' },
   { name: 'OpenRouter', keyProp: 'OPENROUTER_API_KEY', modelProp: 'OPENROUTER_MODEL', model: 'meta-llama/llama-3.3-70b-instruct:free', url: 'https://openrouter.ai/api/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'موديلات :free مجانية بحدود' },
@@ -282,6 +282,30 @@ function advisorAllowed_(a, level) {
   return true;
 }
 
+
+/* ===== سرعة Gemini: Flash/Lite للخفيف، الأقوى للمهم/التصحيح ===== */
+function isCorrection_(q, body) {
+  if (body && body.correction) return true;
+  return /عملت.{0,20}غلط|ده غلط|دا غلط|غلط يا|مش صح|غير صحيح|صلّح|صلح الرد|راجع الرد|إجابتك غلط|اجابتك غلط/.test(String(q||''));
+}
+function taskTier_(q, body) {
+  if (body && (body.tier === 'fast' || body.tier === 'strong')) return body.tier;
+  if (isCorrection_(q, body)) return 'strong';
+  var t = String(q || '');
+  if (t.length > 500 || /قانون|عقد|تحليل|خطة|استراتيج|مهم جد|بدقة|برمج|كود|حسابات|مقارنة|قارن|بحث عميق|راجع|دقق|استشارة|قرار/.test(t)) return 'strong';
+  return 'fast';
+}
+function modelsForTier_(a, tier) {
+  var override = prop_(a.modelProp);
+  if (override) return [override];
+  if (a.kind === 'gemini') {
+    var strongOverride = prop_('GEMINI_STRONG_MODEL');
+    if (tier === 'strong' && strongOverride) return [strongOverride].concat(a.strongModels || []);
+    return (tier === 'strong' ? (a.strongModels || a.models) : (a.fastModels || a.models)).slice();
+  }
+  return (a.models || [a.model]).slice();
+}
+
 function configuredAdvisors_() {
   return ADVISORS.filter(function (a) {
     if (!a.free && prop_('ALLOW_PAID_ADVISORS') !== '1') return false;
@@ -298,10 +322,16 @@ function chat_(body) {
      من غير مستشار خالص — دي معلومة عندنا مش محتاجة كوتا. */
   var localStatus = sessionStatusAnswer_(q);
   if (localStatus) return { text: localStatus, local: true };
-  var memory = sheetRows_('Memory').slice(-20).map(function (r) { return r[1]; }).join('\n');
+  var tier = taskTier_(q, body);
+  var correction = isCorrection_(q, body);
+  var memory = sheetRows_('Memory').slice(tier === 'fast' ? -5 : -20).map(function (r) { return r[1]; }).join('\n');
   var re = /عقار|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|التجمع|العاصمة الإدارية|الشروق|تنازل|عمولة/.test(q);
   var reSkill = re ? '\nمهارة مستشار العقارات: إنت خبير عقاري مصري (مدينتي، الرحاب، القاهرة الجديدة، العاصمة، الشروق). افحص داتا الإعلانات المرفقة إن وجدت: الإيجار الأقدم من ٢٥ يوم استبعده، ولو العمولة من المستأجر نبه (لازم مستأجر مباشر)، التمليك اعرضه حتى لو قديم، اذكر كود الوحدة، رتب المطابق ١٠٠٪ ثم الأقرب مواصفات ثم الأقرب ميزانية، واحسب سعر المتر وقارن. اكتب إعلان بيعي أو سكريبت تعليق صوتي لو اتطلب. الاستشارة القانونية: اشرح بدقة واختم بتنبيه إنها إرشادية ولازم مراجعة محامي/الجهة المختصة قبل أي إجراء. ما تخترعش وحدات أو أسعار مش في الداتا.' : '';
-  var prompt = PERSONA + reSkill + (body.reData ? '\nداتا الإعلانات:\n' + String(body.reData).slice(0, 60000) : '') + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
+  var correctionPrompt = correction ? '\nالمستخدم بيقول إن الرد اللي فات غلط. راجع بعناية، اعترف بالغلط باختصار، صلّحه بالكامل، وما تكررش نفس الغلط.' +
+    (body.previousQuestion ? '\nالسؤال الأصلي: ' + String(body.previousQuestion).slice(0, 2000) : '') +
+    (body.previousAnswer ? '\nالرد الغلط: ' + String(body.previousAnswer).slice(0, 3000) : '') : '';
+  var speedPrompt = tier === 'fast' ? '\nرد سريع ومباشر على قد السؤال، من غير حشو.' : '';
+  var prompt = PERSONA + reSkill + correctionPrompt + speedPrompt + (body.reData ? '\nداتا الإعلانات:\n' + String(body.reData).slice(0, 60000) : '') + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
   var sensitivity = classifySensitivity_(q + ' ' + (body.reData || ''));
   var safePrompt = sanitizeForAdvisor_(prompt);
   auditPrivacy_(sensitivity, '', sensitivity === 'secret' ? 'blocked-external' : 'classified');
@@ -310,22 +340,25 @@ function chat_(body) {
   if (!chain.length) return { text: 'لسه ما ربطتش مستشار يا صاحبي. حط أي مفتاح مجاني في Script Properties (Gemini أو Groq أو غيرهم) وأنا أشتغل على طول.' };
   /* تدوير واعي بالكوتا: نقطة البداية بتلف، والمستشار اللي كل موديلاته
      في فترة تهدئة كوتا بيروح آخر الطابور بدل ما نحرق طلب عليه. */
-  var start = Number(prop_('ADVISOR_CURSOR') || 0) % chain.length;
-  PropertiesService.getScriptProperties().setProperty('ADVISOR_CURSOR', String(start + 1));
-  var ordered = [];
-  for (var n = 0; n < chain.length; n++) ordered.push(chain[(start + n) % chain.length]);
-  ordered.sort(function (x, y) { return advisorCooling_(x) - advisorCooling_(y); });
+  var ordered = chain.slice();
+  ordered.sort(function (x, y) {
+    return (x.name === 'Gemini' ? 0 : 1) - (y.name === 'Gemini' ? 0 : 1) ||
+           advisorCooling_(x) - advisorCooling_(y);
+  });
   var earliestRetryMs = 0, sawQuota = false;
   for (var i = 0; i < ordered.length; i++) {
     var a = ordered[i];
     try {
       auditPrivacy_(sensitivity, a.name, 'sent-sanitized');
-      var out = callAdvisor_(a, safePrompt);
+      var startedAt = Date.now();
+      var out = callAdvisor_(a, safePrompt, { tier: tier });
+      out.latencyMs = Date.now() - startedAt;
       if (!out || !out.text) throw new Error('رد فاضي');
       logQuota_(a.name, q.length, out.text.length, 'ok');
       logProvider_(a.name, true, '');
       saveResult_('chat', q, out.text);
-      return { text: out.text, provider: a.name, model: out.model || '' };
+      if (correction) { try { sheet_('Memory').appendRow([new Date(), 'تصحيح متعلم: السؤال «' + String(body.previousQuestion || q).slice(0,300) + '» الرد الصح: ' + out.text.slice(0,500)]); } catch (e) {} }
+      return { text: out.text, provider: a.name, model: out.model || '', tier: tier, correction: correction, latencyMs: out.latencyMs || 0 };
     } catch (err) {
       /* الخطأ الخام بيتسجل عندنا بس، عمره ما يوصل للمستخدم */
       logQuota_(a.name, q.length, 0, 'error: ' + String(err.message || err).slice(0, 300));
@@ -420,10 +453,10 @@ function quotaError_(retryMs) {
 }
 
 function keysOf_(a){return String(prop_(a.keyProp)||'').split(/[,;\n]/).map(function(k){return k.trim();}).filter(Boolean);}
-function callAdvisor_(a, prompt) {
+function callAdvisor_(a, prompt, opts) {
+  opts = opts || {};
   var keys = keysOf_(a); if (!keys.length) throw new Error('مفيش مفتاح');
-  var override = prop_(a.modelProp);
-  var models = override ? [override] : (a.models || [a.model]).slice();
+  var models = modelsForTier_(a, opts.tier || 'fast');
   var lastErr = null, earliestRetryMs = 0, sawQuota = false, tried = 0;
   for (var ki = 0; ki < keys.length; ki++) {
     for (var mi = 0; mi < models.length; mi++) {
@@ -435,7 +468,7 @@ function callAdvisor_(a, prompt) {
         continue;
       }
       tried++;
-      try { return { text: callAdvisorOnce_(a, prompt, keys[ki], model), model: model }; }
+      try { return { text: callAdvisorOnce_(a, prompt, keys[ki], model, opts), model: model }; }
       catch (err) {
         lastErr = err;
         var msg = String(err.message || err);
@@ -458,12 +491,13 @@ function callAdvisor_(a, prompt) {
   if (sawQuota) throw quotaError_(earliestRetryMs);
   throw lastErr || new Error('فشل المستشار');
 }
-function callAdvisorOnce_(a, prompt, key, model) {
+function callAdvisorOnce_(a, prompt, key, model, opts) {
+  opts = opts || {};
   if (a.kind === 'gemini') {
     var res = UrlFetchApp.fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
       { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+        payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: opts.tier === 'strong' ? 2048 : 512, temperature: opts.tier === 'strong' ? 0.4 : 0.7 } }) });
     var j = parseJson_(res);
     if (res.getResponseCode() !== 200) throw new Error(errMsg_(j, res));
     return j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');

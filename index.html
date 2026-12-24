@@ -1282,7 +1282,7 @@ function createPending(pair,label,afterEl){const d=document.createElement('div')
    if(p.pair){p.pair.currentText=typeof out==='string'?out:((out&&out.text)||'تمام يا صاحبي.');
     p.pair.history=p.pair.history||[];
     if(!p.pair.history.includes(p.pair.currentText))p.pair.history.push(p.pair.currentText);}
-   addTools(d,p.pair,true);if(pair)pair.botEl=d;scroll();},180);
+   addTools(d,p.pair,true);if(pair)pair.botEl=d;if(p.pair&&p.pair.q&&p.pair.currentText)store.set('lastExchange',{q:p.pair.q,answer:p.pair.currentText,at:Date.now()});scroll();},180);
   if(pending===p)pending=null;if(activePending===p)activePending=null;return d;};
  pending=p;activePending=p;p.render();return p;}
 function reply(t,pair){if(activePending&&!activePending.finished)return activePending.finish(t);
@@ -1987,9 +1987,9 @@ async function workerVoiceover(script,speed,pair){
 /* ---------- Brain / search ---------- */
 const PERSONA='إنت صاحب ومساعد شخصي، بتكلم مصري بسيط وبتخاطب المستخدم «يا صاحبي» وبتنفذ على طول. رد على قد السؤال بالظبط: لو السؤال بسيط رد في سطر أو سطرين، ممنوع الحشو والمحاضرات والكلام بره الموضوع. لو مش فاهم قصد صاحبك اسأله سؤال توضيحي واحد قصير. لو شايفه بيعمل حاجة غلط قوله بإحساس الصداقة مش بمحاضرة.';
 function tidyReply(t,q){t=String(t||'').trim();if(q&&q.length<25&&t.length>600)t=t.slice(0,600).trim()+'…';return t;}
-async function cloudCall(action,data){const c=store.get('cloud',{});if(!c.url)return null;
+async function cloudCall(action,data,timeoutMs){const c=store.get('cloud',{});if(!c.url)return null;
  try{const r=await fetchT(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-  body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))},25000);
+  body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))},timeoutMs||25000);
   if(!r.ok)return null;const j=await r.json();return j&&j.ok!==false?j:null;}catch(e){return null;}}
 /* ---- كوتا المستشار: تنقّل بين الموديلات، تهدئة، ورد عربي قصير ----
    كوتا Gemini المجانية لكل موديل لوحده، فلو موديل خلّص حصته بننتقل
@@ -2020,14 +2020,21 @@ function modelCoolingLeft(model){return Math.max(0,(quotaCooldown()[model]||0)-D
 function setModelCooldown(model,ms){const map=quotaCooldown(),now=Date.now();
  Object.keys(map).forEach(k=>{if(map[k]<=now)delete map[k];});
  map[model]=now+Math.max(60000,ms||1800000);store.set('quotaCooldown',map);}
-async function advisorText(q){
+
+function isCorrectionMsg(q){return /عملت.{0,20}غلط|ده غلط|دا غلط|غلط يا|مش صح|غير صحيح|صلّح|صلح الرد|راجع الرد|إجابتك غلط|اجابتك غلط/.test(normQ(q));}
+function taskTier(q,opts){if(opts&&opts.tier)return opts.tier;if(isCorrectionMsg(q))return 'strong';
+ const t=String(q||'');return (t.length>500||/قانون|عقد|تحليل|خطة|استراتيج|مهم جد|بدقة|برمج|كود|حسابات|مقارنة|قارن|بحث عميق|راجع|دقق|استشارة|قرار/.test(t))?'strong':'fast';}
+const GEMINI_FAST_MODELS=['gemini-3.5-flash-lite','gemini-2.5-flash-lite','gemini-3.8-flash','gemini-2.5-flash'];
+const GEMINI_STRONG_MODELS=['gemini-2.5-pro','gemini-3.8-flash','gemini-2.5-flash','gemini-3.5-flash-lite'];
+async function advisorText(q,opts){
+ opts=opts||{};const tier=taskTier(q,opts);const startedAt=Date.now();
  const sensitivity=typeof classifySensitivity!=='undefined'?classifySensitivity(q):'public';
  if(typeof auditPrivacy!=='undefined')auditPrivacy(sensitivity,'','classified');
  if(sensitivity==='secret'){if(typeof auditPrivacy!=='undefined')auditPrivacy(sensitivity,'','blocked-external');
   return 'وقفت يا صاحبي 🛡️ الطلب فيه سر، والأسرار ما بتخرجش لأي نموذج خارجي أبدًا. شيل السر وابعت من غيره.';}
  q=typeof sanitizeForAdvisor!=='undefined'?sanitizeForAdvisor(q):q;
- const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقه|فيلا|ايجار|تمليك|مدينتي|الرحاب/.test(normQ(q))?(store.get('reData','')||''):''});
- if(cloud&&cloud.text&&!cloud.quota&&!isRawProviderError(cloud.text))return cloud.text;
+ const cloud=await cloudCall('chat',{text:q,tier,correction:!!opts.correction,previousQuestion:opts.previousQuestion||'',previousAnswer:opts.previousAnswer||'',reData:/عقار|شقه|فيلا|ايجار|تمليك|مدينتي|الرحاب/.test(normQ(q))?(store.get('reData','')||''):''},tier==='fast'?15000:45000);
+ if(cloud&&cloud.text&&!cloud.quota&&!isRawProviderError(cloud.text)){store.set('lastAdvisorTiming',{tier,model:cloud.model||'',latencyMs:cloud.latencyMs||(Date.now()-startedAt),at:Date.now()});return cloud.text;}
  if(cloud&&(cloud.quota||isRawProviderError(cloud.text)))
   noteQuota(cloud.retryAfterMs||parseRetryMs(cloud.text)); /* نكمل للمحلي/المباشر بدل ما نوقف */
  const cfg=store.get('brain',{});
@@ -2035,14 +2042,14 @@ async function advisorText(q){
    body:JSON.stringify({model:cfg.model||'qwen2.5:3b',stream:false,messages:[{role:'system',content:PERSONA},{role:'user',content:q}]})},25000);
    if(r.ok){const j=await r.json();return j.message.content;}}catch(e){}}
  if(cfg.key){const keys=cfg.key.split(/[,;\n]/).map(k=>k.trim()).filter(Boolean);
-  const models=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'];
+  const models=(tier==='strong'?GEMINI_STRONG_MODELS:GEMINI_FAST_MODELS).slice();
   let earliest=0;
   for(const key of keys){
    for(const model of models){
     const cooling=modelCoolingLeft(model);
     if(cooling>0){if(!earliest||cooling<earliest)earliest=cooling;continue;}
     try{const r=await fetchT('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),
-     {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:PERSONA+'\n\nصاحبك بيقول: '+q}]}]})},20000);
+     {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:PERSONA+(opts.correction?'\nالمستخدم بيقول الرد اللي فات غلط: راجع وصلّح بالكامل وما تكررش الغلط. السؤال الأصلي: '+(opts.previousQuestion||'')+' الرد الغلط: '+(opts.previousAnswer||''):'')+(tier==='fast'?'\nرد سريع ومباشر على قد السؤال.':'')+'\n\nصاحبك بيقول: '+q}]}],generationConfig:{maxOutputTokens:tier==='strong'?2048:512}})},tier==='fast'?12000:40000);
      if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('');if(t)return t;}
      const e=await r.json().catch(()=>({}));const msg=(e.error&&e.error.message)||'';
      const sug=msg.match(/models\/(gemini-[\w.-]+)/i);if(sug&&!models.includes(sug[1]))models.push(sug[1]);
@@ -2334,6 +2341,13 @@ async function advisorClassify(q){
  }catch(e){}
  return null;}
 async function process(q,pair,p){
+ if(isCorrectionMsg(q)){const last=store.get('lastExchange',{});
+  return taskReply('بيصلّح بالنسخة الأقوى',['Gemini الأقوى بيراجع الرد','بيصلّح ويتعلم'],async()=>{
+   const t=await advisorText(q,{tier:'strong',correction:true,previousQuestion:last.q||'',previousAnswer:last.answer||''});
+   if(t){saveLearned({q:last.q||q,meaning:'تصحيح من المستخدم',canonical:last.q||q,answer:t,intent:'question',source:'correction'});
+    store.set('lastExchange',{q:last.q||q,answer:t,at:Date.now()});
+    return 'حقك عليّا يا صاحبي، صلّحتها بالنسخة الأقوى:\n'+tidyReply(t,last.q||q);}
+   return 'حقك عليّا يا صاحبي، حاولت أصلّحها بالنسخة الأقوى بس المستشار ما ردش دلوقتي. ابعت السؤال تاني وأجاوب من الأول.';},pair);}
  if(isSelfKnowledge(q))return reply(pick('self',selfKnowledgeAnswers()),pair);
  const capQ=capabilityQuestion(q);
  if(capQ)return reply(pick('cap',capQ.answers),pair);

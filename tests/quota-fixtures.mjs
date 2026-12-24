@@ -39,12 +39,12 @@ const geminiQuota = () => res(429, { error: { message: quotaMsg } });
 // ١) موديل كوتا -> الموديل اللي بعده بنفس المفتاح يرد، مع تهدئة للأول
 {
   const { ctx, calls, store } = loadCodeGs({ GEMINI_API_KEY: 'k' },
-    url => url.includes('gemini-3.8-flash') ? geminiQuota() : geminiOk('رد الموديل التاني'));
+    url => url.includes('gemini-3.5-flash-lite') ? geminiQuota() : geminiOk('رد الموديل التاني'));
   const out = ctx.chat_({ text: 'ازيك' });
   assert.equal(out.text, 'رد الموديل التاني');
-  assert.equal(out.model, 'gemini-3.5-flash-lite');
+  assert.equal(out.model, 'gemini-2.5-flash-lite');
   assert.equal(calls.length, 2);
-  assert.ok(JSON.parse(store.ADVISOR_COOLDOWN)['Gemini|gemini-3.8-flash'] > Date.now());
+  assert.ok(JSON.parse(store.ADVISOR_COOLDOWN)['Gemini|gemini-3.5-flash-lite'] > Date.now());
   console.log('PASS cloud: quota model -> next Gemini model');
 }
 // ٢) كل الموديلات كوتا -> عربي قصير + وقت إعادة، من غير خطأ خام
@@ -108,8 +108,8 @@ function loadChat({ cloud, brain, employee, fetchImpl }) {
   vm.createContext(ctx);
   const names = ['normQ', 'siteHost', 'isSessionStatusQuestion', 'sessionStatusAnswers',
     'isQuotaMsg', 'isRawProviderError', 'parseRetryMs', 'humanRetryAr', 'quotaNoticeAr',
-    'noteQuota', 'quotaCooldown', 'modelCoolingLeft', 'setModelCooldown', 'advisorText'];
-  vm.runInContext(names.map(n => extractFn(html, n)).join('\n'), ctx);
+    'noteQuota', 'quotaCooldown', 'modelCoolingLeft', 'setModelCooldown', 'isCorrectionMsg', 'taskTier', 'advisorText'];
+  vm.runInContext("const GEMINI_FAST_MODELS=['gemini-3.5-flash-lite','gemini-2.5-flash-lite','gemini-3.8-flash','gemini-2.5-flash'];const GEMINI_STRONG_MODELS=['gemini-2.5-pro','gemini-3.8-flash'];\n"+names.map(n => extractFn(html, n)).join('\n'), ctx);
   return { ctx, calls, data };
 }
 const fetchRes = (ok, status, obj) => ({ ok, status, json: async () => obj });
@@ -119,7 +119,7 @@ const fetchRes = (ok, status, obj) => ({ ok, status, json: async () => obj });
   const { ctx, calls } = loadChat({
     cloud: { text: 'المستشارين كلهم تعبانين دلوقتي يا صاحبي (Gemini: ' + quotaMsg + ')' },
     brain: { key: 'k' },
-    fetchImpl: url => url.includes('gemini-3.8-flash')
+    fetchImpl: url => url.includes('gemini-3.5-flash-lite')
       ? fetchRes(false, 429, { error: { message: quotaMsg } })
       : fetchRes(true, 200, { candidates: [{ content: { parts: [{ text: 'رد مباشر' }] } }] }),
   });
