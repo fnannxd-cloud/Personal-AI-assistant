@@ -21,7 +21,7 @@ button.big{background:#0b6e5d;color:#fff;border:0;border-radius:14px;padding:12p
 img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -143,7 +143,13 @@ function imageOp(q,pair){if(!lastImage)return reply('ارفع الصورة ال�
   wrap.append(prev,downloadCard('صورة-معدلة.jpg',blob));
   return {text:'خلصت يا صاحبي، دي النتيجة.',node:wrap};},pair);}
 /* ---------- Brain / search ---------- */
-async function brainReply(q,pair){const cfg=store.get('brain',{});
+async function cloudCall(action,data){const c=store.get('cloud',{});if(!c.url)return null;
+ try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+  body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))});
+  if(!r.ok)return null;const j=await r.json();return j&&j.ok!==false?j:null;}catch(e){return null;}}
+async function brainReply(q,pair){const cloud=await cloudCall('chat',{text:q});
+ if(cloud&&cloud.text)return reply(cloud.text,pair);
+ const cfg=store.get('brain',{});
  if(cfg.ollama){try{const r=await fetch(cfg.ollama.replace(/\/$/,'')+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({model:cfg.model||'qwen2.5:3b',stream:false,messages:[{role:'system',content:'إنت صاحب ومساعد شخصي، بتكلم مصري بسيط وبتخاطب المستخدم يا صاحبي وبتنفذ على طول.'},{role:'user',content:q}]})});
    if(r.ok){const j=await r.json();return reply(j.message.content,pair);}}catch(e){}}
@@ -183,7 +189,7 @@ async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
   if(window.Notification&&Notification.permission==='default')Notification.requestPermission();
   return reply('هفكرك بعد '+mins+' دقيقة يا صاحبي، بس خلي الصفحة مفتوحة عشان التذكير يوصل.',pair);}
  if(/اعرض الحالة|الحالة/.test(q)){const cfg=store.get('brain',{});
-  return reply('أنا شغال من GitHub يا صاحبي.\nالذاكرة: '+store.get('memory',[]).length+' حاجة\nالمهام: '+store.get('tasks',[]).length+'\nالمهارات المتعلمة: '+store.get('skills',[]).length+'\nالخزنة: '+store.get('vault',[]).length+' ملف\nالمخ المحلي: '+(cfg.ollama?'متظبط على '+cfg.ollama:'مش مربوط')+'\nمفتاح المستشار: '+(cfg.key?'محفوظ في متصفحك بس':'مش مربوط'),pair);}
+  return reply('أنا شغال من GitHub يا صاحبي.\nالذاكرة: '+store.get('memory',[]).length+' حاجة\nالمهام: '+store.get('tasks',[]).length+'\nالمهارات المتعلمة: '+store.get('skills',[]).length+'\nالخزنة: '+store.get('vault',[]).length+' ملف\nالمخ المحلي: '+(cfg.ollama?'متظبط على '+cfg.ollama:'مش مربوط')+'\nمفتاح المستشار: '+(cfg.key?'محفوظ في متصفحك بس':'مش مربوط')+'\nالسيرفر السحابي: '+(store.get('cloud',{}).url?'مربوط ☁️ بيشتغل وجهازك مقفول':'مش مربوط — من ➕ ← ☁️ السيرفر السحابي'),pair);}
  if(/اعرض الخزنة|الخزنة/.test(q)){const v=store.get('vault',[]);
   return reply(v.length?'ملفات الخزنة يا صاحبي:\n'+v.map(x=>'• '+x.name+' ('+Math.round(x.size/1024)+' كيلوبايت)').join('\n'):'الخزنة فاضية يا صاحبي، اعمل ملف وهتلاقيه هنا.',pair);}
  if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه|قدراتك|مساعدة/.test(q))
@@ -199,6 +205,12 @@ async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
   const u=new SpeechSynthesisUtterance(script);u.lang='ar-EG';const v=speechSynthesis.getVoices().find(x=>x.lang.startsWith('ar'));if(v)u.voice=v;
   u.rate=/أبطأ|ابطأ/.test(q)?0.85:/أسرع|اسرع/.test(q)?1.15:1;speechSynthesis.speak(u);
   return reply('التعليق الصوتي شغال يا صاحبي، اسمعه:\n«'+script+'»',pair);}
+ if(/جدول|جدّل|كل يوم/.test(q)&&/الساعة|ساعة|أخبار|اخبار|ابحث|دور/.test(q)){
+  const hour=parseInt((q.match(/الساعة\s*(\d{1,2})/)||q.match(/ساعة\s*(\d{1,2})/)||[])[1]||'9');
+  const topic=q.replace(/جدول|جدّل|كل يوم|الساعة\s*\d{1,2}|ساعة\s*\d{1,2}/g,'').trim()||'الأخبار';
+  return taskReply('بيجدول الشغل على السيرفر السحابي',['بيبعت الجدولة للسحابة'],async()=>{
+   const j=await cloudCall('schedule',{topic,hour,daily:true,email:true});
+   return j&&j.text?j.text:'السيرفر السحابي مش مربوط يا صاحبي. دوس ➕ ← ☁️ السيرفر السحابي وحط الرابط، وبعدها أجدول لك الشغل ويتنفذ حتى وجهازك مقفول.';},pair);}
  if(/ملف ورد|ملف وورد|شيت|إكسيل|اكسيل|بوربوينت|باوربوينت|جدول|pdf/i.test(q))return office(q,pair);
  if(/علّي الجودة|علي الجودة|غير الخلفية|قص مربع|اكتب عليها|عدّل الصورة|عدل الصورة/.test(q))return imageOp(q,pair);
  if(/ابحث عن|دور على|أخبار|اخبار/.test(q))return searchReply(q,pair);
@@ -233,6 +245,11 @@ function showRec(state){document.getElementById('mStart').style.display=state===
  document.getElementById('mAgain').style.display=state==='done'?'':'none';
  document.getElementById('mAdd').style.display=state==='done'?'':'none';
  document.getElementById('dot').className=state==='rec'?'on':'';}
+document.getElementById('mCloud').onclick=()=>{menu.style.display='none';const c=store.get('cloud',{});
+ const url=prompt('رابط السيرفر السحابي (Apps Script Web App) أو سيبه فاضي:',c.url||'');if(url===null)return;
+ const token=prompt('كلمة سر السيرفر (SHARED_SECRET) أو سيبها فاضية:',c.token||'');if(token===null)return;
+ store.set('cloud',{url:url.trim(),token:token.trim()});
+ reply(url.trim()?'تمام يا صاحبي، السيرفر السحابي اتربط ☁️ دلوقتي الشغل المجدول بيتنفذ حتى وجهازك مقفول، وقولي «جدول أخبار الدهب كل يوم الساعة ٩» وأنا أظبطه.':'فصلت السيرفر السحابي يا صاحبي.');};
 document.getElementById('mRec').onclick=()=>{menu.style.display='none';modal.style.display='block';document.getElementById('prev').innerHTML='';showRec('idle');};
 document.getElementById('mClose').onclick=()=>{modal.style.display='none';if(recStream)recStream.getTracks().forEach(t=>t.stop());};
 async function startRec(){try{recStream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(recStream);

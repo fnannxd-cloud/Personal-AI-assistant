@@ -1,0 +1,346 @@
+/**
+ * مساعدي الشخصي — السيرفر السحابي المجاني (Google Apps Script)
+ * يشتغل ٢٤ ساعة على حساب جوجل بتاعك، حتى وجهازك مقفول.
+ * المفاتيح في Script Properties بس، عمرها ما تتحط في الكود.
+ * الخصائص: SHARED_SECRET, GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY,
+ *           GEMINI_MODEL (اختياري), GROQ_MODEL (اختياري), OPENROUTER_MODEL (اختياري),
+ *           NOTIFY_EMAIL (اختياري، الافتراضي إيميلك)
+ */
+
+var PERSONA = 'إنت صاحب ومساعد شخصي، بتكلم مصري بسيط، بتخاطب المستخدم يا صاحبي، بتنفذ على طول، ولو شايف حاجة غلط تقولها بإحساس الصداقة والأخوة مش بمحاضرة.';
+
+/* ---------------- مداخل الويب ---------------- */
+
+function doGet(e) {
+  var st = status_();
+  var html = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>مساعدي الشخصي — السيرفر السحابي</title>' +
+    '<style>body{font-family:system-ui,sans-serif;background:#f4f6f5;color:#123;padding:24px;line-height:2}' +
+    '.card{background:#fff;border-radius:16px;padding:20px;max-width:560px;margin:auto;box-shadow:0 4px 20px #0001}' +
+    'h1{color:#0b6e5d;font-size:22px}.ok{color:#0b6e5d;font-weight:700}</style></head><body><div class="card">' +
+    '<h1>☁️ مساعدي الشخصي — السيرفر السحابي شغال يا صاحبي</h1>' +
+    '<p class="ok">✅ السيرفر صاحي وبيستقبل طلبات الشات.</p>' +
+    '<p>المستشارين المربوطين: ' + (st.providers.length ? st.providers.join('، ') : 'لسه مفيش مفاتيح — حطها في Script Properties') + '</p>' +
+    '<p>الذاكرة: ' + st.memory + ' حاجة — المهام: ' + st.tasks + ' — شغل مجدول: ' + st.scheduled + '</p>' +
+    '<p>التريجر الساعي: ' + (st.trigger ? 'شغال ✅' : 'مش متفعل — شغّل دالة setup مرة واحدة') + '</p>' +
+    '<p>الوقت دلوقتي: ' + new Date().toLocaleString('ar-EG') + '</p>' +
+    '</div></body></html>';
+  return HtmlService.createHtmlOutput(html);
+}
+
+function doPost(e) {
+  try {
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (!checkSecret_(body)) return json_({ ok: false, error: 'توكن غلط يا صاحبي' });
+    var action = body.action || 'chat';
+    var result;
+    switch (action) {
+      case 'chat': result = chat_(body); break;
+      case 'remember': result = remember_(body.text || ''); break;
+      case 'listMemory': result = { memory: sheetRows_('Memory') }; break;
+      case 'addTask': result = addTask_(body.text || ''); break;
+      case 'listTasks': result = { tasks: sheetRows_('Tasks') }; break;
+      case 'schedule': result = schedule_(body); break;
+      case 'listSchedule': result = { jobs: sheetRows_('Schedule') }; break;
+      case 'uploadFile': result = uploadFile_(body); break;
+      case 'listFiles': result = listFiles_(body.folder || 'Outputs'); break;
+      case 'search': result = { text: searchNews_(body.query || '') }; break;
+      case 'status': result = status_(); break;
+      default: result = { error: 'أكشن مش معروف: ' + action };
+    }
+    result.ok = result.ok !== false;
+    return json_(result);
+  } catch (err) {
+    return json_({ ok: false, error: String(err && err.message || err) });
+  }
+}
+
+function json_(obj) {
+  // Apps Script ما بيضيفش هيدرز CORS مخصصة؛ الرد JSON بسيط والمتصفح بيقراه
+  // لما الطلب يتبعت من غير هيدرز معقدة (text/plain) زي ما الشات بيعمل.
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function checkSecret_(body) {
+  var secret = prop_('SHARED_SECRET');
+  if (!secret) return true; // لو ما حطيتش توكن، السيرفر مفتوح — حط واحد أحسن
+  return body && body.token === secret;
+}
+
+function prop_(name) {
+  return PropertiesService.getScriptProperties().getProperty(name) || '';
+}
+
+/* ---------------- الإعداد والتريجر ---------------- */
+
+/** شغّلها مرة واحدة بس من المحرر: تجهز الشيت والمجلدات والتريجر الساعي. */
+function setup() {
+  ensureBook_();
+  ['Temp', 'Permanent', 'Outputs'].forEach(folder_);
+  var triggers = ScriptApp.getProjectTriggers();
+  var has = triggers.some(function (t) { return t.getHandlerFunction() === 'hourly_'; });
+  if (!has) ScriptApp.newTrigger('hourly_').timeBased().everyHours(1).create();
+  return 'تمام يا صاحبي، السيرفر جاهز والتريجر الساعي شغال.';
+}
+
+/** بيشتغل كل ساعة لوحده، حتى وجهازك مقفول. */
+function hourly_() {
+  runDueJobs_();
+  cleanupTemp_();
+  sendReminders_();
+}
+
+/* ---------------- الشات والمستشارين ---------------- */
+
+function chat_(body) {
+  var q = String(body.text || '').trim();
+  if (!q) return { text: 'قولي محتاج إيه يا صاحبي.' };
+  var memory = sheetRows_('Memory').slice(-20).map(function (r) { return r[1]; }).join('\n');
+  var prompt = PERSONA + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
+  var chain = [
+    { name: 'Gemini', key: prop_('GEMINI_API_KEY'), call: callGemini_ },
+    { name: 'Groq', key: prop_('GROQ_API_KEY'), call: callGroq_ },
+    { name: 'OpenRouter', key: prop_('OPENROUTER_API_KEY'), call: callOpenRouter_ }
+  ];
+  var errors = [];
+  for (var i = 0; i < chain.length; i++) {
+    if (!chain[i].key) continue;
+    try {
+      var text = chain[i].call(prompt, chain[i].key);
+      logQuota_(chain[i].name, q.length, text.length, 'ok');
+      saveResult_('chat', q, text);
+      return { text: text, provider: chain[i].name };
+    } catch (err) {
+      errors.push(chain[i].name + ': ' + err.message);
+      logQuota_(chain[i].name, q.length, 0, 'error: ' + err.message);
+      // كوتا خلصت أو خطأ؟ نكمل للمستشار اللي بعده على طول
+    }
+  }
+  if (!errors.length) return { text: 'لسه ما ربطتش مستشار يا صاحبي. حط مفتاح Gemini أو Groq أو OpenRouter في Script Properties وأنا أشتغل على طول.' };
+  return { text: 'المستشارين كلهم تعبانين دلوقتي يا صاحبي (' + errors.join(' | ') + '). جرب كمان شوية، وطلبك محفوظ عندي.' };
+}
+
+function callGemini_(prompt, key) {
+  var model = prop_('GEMINI_MODEL') || 'gemini-2.0-flash';
+  var res = UrlFetchApp.fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
+    { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+  var j = JSON.parse(res.getContentText());
+  if (res.getResponseCode() !== 200) throw new Error((j.error && j.error.message) || ('HTTP ' + res.getResponseCode()));
+  return j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
+}
+
+function callGroq_(prompt, key) {
+  return callOpenAiLike_('https://api.groq.com/openai/v1/chat/completions',
+    prop_('GROQ_MODEL') || 'llama-3.3-70b-versatile', prompt, key);
+}
+
+function callOpenRouter_(prompt, key) {
+  return callOpenAiLike_('https://openrouter.ai/api/v1/chat/completions',
+    prop_('OPENROUTER_MODEL') || 'meta-llama/llama-3.3-70b-instruct:free', prompt, key);
+}
+
+function callOpenAiLike_(url, model, prompt, key) {
+  var res = UrlFetchApp.fetch(url, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + key },
+    payload: JSON.stringify({ model: model, messages: [{ role: 'user', content: prompt }] })
+  });
+  var j = JSON.parse(res.getContentText());
+  if (res.getResponseCode() !== 200) throw new Error((j.error && (j.error.message || j.error)) || ('HTTP ' + res.getResponseCode()));
+  return j.choices[0].message.content;
+}
+
+/* ---------------- الذاكرة والمهام ---------------- */
+
+function remember_(text) {
+  if (!text) return { text: 'أفتكر إيه يا صاحبي؟' };
+  sheet_('Memory').appendRow([new Date(), text]);
+  return { text: 'حفظتها في ذاكرتي السحابية يا صاحبي، هتفضل موجودة حتى لو غيرت جهازك.' };
+}
+
+function addTask_(text) {
+  if (!text) return { text: 'المهمة إيه يا صاحبي؟' };
+  sheet_('Tasks').appendRow([new Date(), text, 'مفتوحة']);
+  return { text: 'ضفت المهمة يا صاحبي.' };
+}
+
+/* ---------------- الجدولة ---------------- */
+
+function schedule_(body) {
+  // body: {topic, hour (0-23), daily:true/false, email:true/false}
+  var topic = String(body.topic || '').trim();
+  if (!topic) return { text: 'أجدول إيه يا صاحبي؟ قولي الموضوع والساعة.' };
+  var hour = Math.min(23, Math.max(0, parseInt(body.hour, 10) || 9));
+  sheet_('Schedule').appendRow([new Date(), topic, hour, body.daily === false ? 'مرة' : 'يومي', body.email === false ? 'لا' : 'إيميل', '']);
+  return { text: 'اتجدولت يا صاحبي: «' + topic + '» كل يوم الساعة ' + hour + '، وهنفذها حتى وجهازك مقفول وأبعتلك النتيجة.' };
+}
+
+function runDueJobs_() {
+  var sh = sheet_('Schedule');
+  var rows = sh.getDataRange().getValues();
+  var now = new Date();
+  var today = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  for (var i = 1; i < rows.length; i++) {
+    var topic = rows[i][1], hour = Number(rows[i][2]), repeat = rows[i][3], email = rows[i][4], lastRun = String(rows[i][5] || '');
+    if (!topic || now.getHours() < hour) continue;
+    if (lastRun.indexOf(today) === 0) continue; // اتنفذت النهاردة خلاص
+    try {
+      var news = searchNews_(topic);
+      var summary = news;
+      try { summary = chat_({ text: 'لخص الأخبار دي لصاحبك في نقاط قصيرة بالمصري مع المصادر:\n' + news }).text; } catch (e) {}
+      saveResult_('scheduled', topic, summary);
+      folder_('Outputs').createFile('نتيجة-' + topic + '-' + today + '.txt', summary, MimeType.PLAIN_TEXT);
+      if (email === 'إيميل') notify_('نتيجة «' + topic + '» جاهزة يا صاحبي', summary);
+      sh.getRange(i + 1, 6).setValue(today + ' ' + now.getHours() + ':00');
+      if (repeat === 'مرة') sh.getRange(i + 1, 2).setValue(''); // خلصت، ما تتكررش
+    } catch (err) {
+      logQuota_('schedule', 0, 0, 'error: ' + err.message);
+    }
+  }
+}
+
+function sendReminders_() {
+  var rows = sheetRows_('Tasks');
+  var open = rows.filter(function (r) { return r[2] === 'مفتوحة'; });
+  if (open.length && new Date().getHours() === 9) {
+    notify_('مهامك النهاردة يا صاحبي', open.map(function (r, i) { return (i + 1) + '. ' + r[1]; }).join('\n'));
+  }
+}
+
+function notify_(subject, body) {
+  var to = prop_('NOTIFY_EMAIL') || Session.getEffectiveUser().getEmail();
+  if (to) GmailApp.sendEmail(to, subject, body);
+}
+
+/* ---------------- البحث والأخبار ---------------- */
+
+function searchNews_(query) {
+  if (!query) return 'أبحث عن إيه يا صاحبي؟';
+  var out = [];
+  try {
+    var rss = UrlFetchApp.fetch('https://news.google.com/rss/search?q=' + encodeURIComponent(query) + '&hl=ar&gl=EG&ceid=EG:ar',
+      { muteHttpExceptions: true }).getContentText();
+    var items = rss.match(/<item>[\s\S]*?<\/item>/g) || [];
+    items.slice(0, 8).forEach(function (it) {
+      var title = (it.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '';
+      var link = (it.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || '';
+      var date = (it.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
+      out.push('• ' + stripTags_(title) + (date ? ' (' + date + ')' : '') + '\n' + link);
+    });
+  } catch (e) {}
+  if (!out.length) {
+    try {
+      var ddg = JSON.parse(UrlFetchApp.fetch('https://api.duckduckgo.com/?q=' + encodeURIComponent(query) + '&format=json&no_html=1',
+        { muteHttpExceptions: true }).getContentText());
+      if (ddg.AbstractText) out.push(ddg.AbstractText + '\n' + (ddg.AbstractURL || ''));
+    } catch (e) {}
+  }
+  return out.length ? ('أحدث أخبار «' + query + '» يا صاحبي:\n' + out.join('\n')) :
+    'ما لقيتش نتائج دلوقتي يا صاحبي عن «' + query + '»، جرب كلمة تانية.';
+}
+
+function stripTags_(s) {
+  return String(s).replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<[^>]+>/g, '').trim();
+}
+
+/* ---------------- الملفات وDrive ---------------- */
+
+function uploadFile_(body) {
+  var name = String(body.name || 'ملف');
+  var folderName = ['Temp', 'Permanent', 'Outputs'].indexOf(body.folder) >= 0 ? body.folder : 'Temp';
+  var bytes = Utilities.base64Decode(String(body.base64 || ''));
+  var blob = Utilities.newBlob(bytes, body.mime || 'application/octet-stream', name);
+  var file = folder_(folderName).createFile(blob);
+  sheet_('Files').appendRow([new Date(), name, folderName, file.getId(), bytes.length]);
+  return { text: 'الملف اترفع يا صاحبي في ' + folderName + (folderName === 'Temp' ? ' وهيتمسح لوحده بعد ٧ أيام' : '') + '.',
+           fileId: file.getId(), url: file.getUrl() };
+}
+
+function listFiles_(folderName) {
+  var it = folder_(folderName).getFiles();
+  var files = [];
+  while (it.hasNext() && files.length < 50) {
+    var f = it.next();
+    files.push({ name: f.getName(), size: f.getSize(), url: f.getUrl(), updated: f.getLastUpdated() });
+  }
+  return { files: files };
+}
+
+function cleanupTemp_() {
+  var cutoff = new Date(Date.now() - 7 * 24 * 3600 * 1000);
+  var it = folder_('Temp').getFiles();
+  while (it.hasNext()) {
+    var f = it.next();
+    if (f.getLastUpdated() < cutoff) f.setTrashed(true);
+  }
+}
+
+function folder_(name) {
+  var root = DriveApp.getFoldersByName('مساعدي الشخصي');
+  var base = root.hasNext() ? root.next() : DriveApp.createFolder('مساعدي الشخصي');
+  var sub = base.getFoldersByName(name);
+  return sub.hasNext() ? sub.next() : base.createFolder(name);
+}
+
+/* ---------------- Sheets ---------------- */
+
+function ensureBook_() {
+  var id = prop_('SHEET_ID');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) {} }
+  var found = DriveApp.getFilesByName('مساعدي الشخصي — الذاكرة');
+  var book = found.hasNext() ? SpreadsheetApp.open(found.next())
+                             : SpreadsheetApp.create('مساعدي الشخصي — الذاكرة');
+  PropertiesService.getScriptProperties().setProperty('SHEET_ID', book.getId());
+  return book;
+}
+
+var SHEET_HEADERS = {
+  Memory: ['الوقت', 'المعلومة'],
+  Tasks: ['الوقت', 'المهمة', 'الحالة'],
+  Schedule: ['اتعملت', 'الموضوع', 'الساعة', 'التكرار', 'إيميل', 'آخر تنفيذ'],
+  Quota: ['الوقت', 'المستشار', 'حروف السؤال', 'حروف الرد', 'الحالة'],
+  Results: ['الوقت', 'النوع', 'الطلب', 'النتيجة'],
+  Files: ['الوقت', 'الاسم', 'المجلد', 'المعرف', 'الحجم']
+};
+
+function sheet_(name) {
+  var book = ensureBook_();
+  var sh = book.getSheetByName(name);
+  if (!sh) {
+    sh = book.insertSheet(name);
+    sh.appendRow(SHEET_HEADERS[name] || ['الوقت', 'القيمة']);
+  }
+  return sh;
+}
+
+function sheetRows_(name) {
+  var values = sheet_(name).getDataRange().getValues();
+  return values.slice(1).filter(function (r) { return r.join('').trim() !== ''; });
+}
+
+function logQuota_(provider, qLen, aLen, state) {
+  try { sheet_('Quota').appendRow([new Date(), provider, qLen, aLen, state]); } catch (e) {}
+}
+
+function saveResult_(kind, request, result) {
+  try { sheet_('Results').appendRow([new Date(), kind, String(request).slice(0, 500), String(result).slice(0, 5000)]); } catch (e) {}
+}
+
+function status_() {
+  var providers = [];
+  if (prop_('GEMINI_API_KEY')) providers.push('Gemini');
+  if (prop_('GROQ_API_KEY')) providers.push('Groq');
+  if (prop_('OPENROUTER_API_KEY')) providers.push('OpenRouter');
+  var trigger = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'hourly_'; });
+  return {
+    providers: providers,
+    memory: sheetRows_('Memory').length,
+    tasks: sheetRows_('Tasks').length,
+    scheduled: sheetRows_('Schedule').filter(function (r) { return r[1]; }).length,
+    trigger: trigger,
+    time: new Date().toISOString()
+  };
+}
