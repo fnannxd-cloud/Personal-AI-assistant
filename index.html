@@ -131,11 +131,11 @@ const INTENTS=[
  {id:'ppt',label:'بيجهّز العرض…',phrases:['عرض تقديمي','ملف بوربوينت'],keys:['بوربوينت','باوربوينت','بور بوينت','powerpoint','pptx','سلايدات','شرايح']},
  {id:'pdf',label:'بيجهّز الـ PDF…',phrases:['ملف pdf','حول pdf'],keys:['pdf','بي دي اف']},
  {id:'table',label:'بيجهّز الجدول في ملف مؤطّر…',phrases:['جدول اسعار','اعمل جدول'],keys:['جدول','جداول','قايمه اسعار']},
- {id:'voiceover',label:'بيسجّل التعليق الصوتي…',phrases:['تعليق صوتي','فويس اوفر','سجل صوت','اقرا بصوت','سمعني صوت'],keys:['تعليق','فويس','اوفر','نطق']},
- {id:'transcribe',label:'بيفرّغ الصوت والفيديو…',phrases:['فرغ الفيديو','اكتب اللي اتقال','حول الصوت لكتابه','تفريغ صوتي'],keys:['فرغ','تفريغ','ترانسكربت','مفرغ']},
+ {id:'voiceover',label:'بيسجّل التعليق الصوتي…',phrases:['تعليق صوتي','فويس اوفر','سجل صوت','اقرا بصوت','سمعني صوت'],keys:['تعليق','فويس','اوفر','نطق','صوت']},
+ {id:'transcribe',label:'بيفرّغ الصوت والفيديو…',phrases:['فرغ الفيديو','اكتب اللي اتقال','حول الصوت لكتابه','تفريغ صوتي'],keys:['فرغ','تفرغ','تفريغ','ترانسكربت','مفرغ']},
  {id:'montage',label:'بيعمل مونتاج…',phrases:['قص الفيديو','اجمع الفيديو','ركب فيديو','حط ترجمه علي الفيديو'],keys:['مونتاج','مونتاجي','ايديت فيديو']},
  {id:'schedule',label:'بيجدول الشغل على السيرفر السحابي…',phrases:['كل يوم الساعه','كل ساعه','جدول اخبار','ابعتلي كل يوم'],keys:['جدوله','مجدول','يوميا','اسبوعيا','كل يوم']},
- {id:'search',label:'بيبحث دلوقتي…',phrases:['ابحث عن','دور علي','دور على','جيبلي اخبار','اخر اخبار'],keys:['ابحث','بحث','اخبار','دور','سرش','search']},
+ {id:'search',label:'بيبحث دلوقتي…',phrases:['ابحث عن','دور علي','دور على','جيبلي اخبار','اخر اخبار','سيرش في النت','اعمل سيرش','سيرش عن','سرش عن'],keys:['ابحث','بحث','تبحث','اخبار','دور','سيرش','سرش','search']},
  {id:'remember',label:'بيحفظ في الذاكرة…',phrases:['افتكر ان','احفظ ان','خليك فاكر'],keys:['افتكر','احفظ','خزن','سجل عندك']},
  {id:'tasks',label:'بيظبط المهام…',phrases:['ضيف مهمه','اعمل مهمه','اعرض المهام'],keys:['مهمه','مهام','تاسك','تودو']},
  {id:'reminder',label:'بيظبط التذكير…',phrases:['فكرني بعد','ذكرني بعد'],keys:['فكرني','ذكرني','تذكير','نبهني']},
@@ -166,19 +166,69 @@ function classifyIntent(q){
  /* فعل صريح بيحسم: ابحث عن الدهب = بحث مش شارت، فرغ الفيديو = تفريغ */
  const stems=toks.map(stemTok);
  const boost=(id,amt)=>{const s=scored.find(x=>x.id===id);if(s)s.score+=amt;};
- if(stems.some(t=>['ابحث','دور','سرش'].includes(t)))boost('search',8);
- if(stems.includes('فرغ'))boost('transcribe',8);
+ if(stems.some(t=>['ابحث','تبحث','دور','سيرش','سرش'].includes(t)))boost('search',8);
+ if(stems.some(t=>['فرغ','تفرغ'].includes(t)))boost('transcribe',8);
  scored.sort((a,b)=>b.score-a.score);
  const best=scored[0],runner=scored[1]||{score:0};
  return {intent:best.id,label:best.label,score:best.score,second:runner.score,
   confident:best.score>=8||(best.score>=5&&best.score>=runner.score+2),
   actionable:hasVerb||best.score>=3,hasVerb,normalized:n,tokens:toks,ranked:scored.slice(0,3)};}
+
+/* سؤال قدرة «تعرف/تقدر/ينفع تعمل كذا؟» = رد مباشر: أيوه + إزاي باختصار + جرّب،
+   من غير سؤال توضيحي ومن غير تنفيذ الطلب نفسه */
+const CAPABILITY_INFO={
+ search:['أعمل سيرش في النت وأجيبلك أحدث نتيجة برابطها','قولي «ابحث عن كذا» أو «اعمل سيرش عن كذا»','جرّب تقولي: ابحث عن سعر الدهب النهاردة'],
+ bg:['أغيّر خلفية الصورة وأحطك على خلفية استوديو نضيفة بنفس ملامحك ولبسك','ارفع الصورة وقولي «غير الخلفية»، وجهاز الكلود بيقص الحواف بدقة','جرّب ترفع صورة وتقولي: غيرلى الخلفيه'],
+ enhance:['أعلّي جودة الصورة وأنضّفها وأظبط ألوانها','ارفع الصورة وقولي «على الجودة»','جرّب ترفع صورة وتقولي: على الجوده'],
+ word:['أعملك ملف وورد منسّق جاهز للتنزيل، بجداول وإطار لو طلبت','قولي «اعمل ملف وورد عن كذا»','جرّب تقولي: اعملى ملف ورد عن إدارة الوقت'],
+ excel:['أعملك شيت إكسيل بمعادلات شغالة ورسم بياني','قولي «اعمل شيت إكسيل لكذا»','جرّب تقولي: اعمل شيت إكسيل لمصروفات الشهر'],
+ ppt:['أعملك عرض بوربوينت بشرايح مرتبة','قولي «اعمل عرض بوربوينت عن كذا»','جرّب تقولي: اعمل عرض عن مشروعي'],
+ pdf:['أجهّزلك ملف PDF جاهز للتنزيل','قولي «اعمل ملف PDF عن كذا» أو ارفع ملف وقولي حوّله','جرّب تقولي: اعمل ملف PDF عن إدارة الوقت'],
+ table:['أعملك جدول منسّق في ملف وورد مؤطّر ومعاه نسخة PDF','قولي الجدول اللي عايزه وأنا أجيب البيانات وأرتبه','جرّب تقولي: اعملى جدول أسعار العملات وحط إطار'],
+ voiceover:['أسجّلك تعليق صوتي عربي بصوت حقيقي تسمعه وتنزّله','قولي «اعملى تعليق صوتي عن كذا»','جرّب تقولي: اعملى تعليق صوتى لإعلان عقار'],
+ transcribe:['أفرّغ الصوت والفيديو كله كتابة بالتوقيتات وأحفظه في ذاكرة الفيديو','ارفع الملف أو ابعت الرابط وقولي «فرغلى الفيديو»، والتفريغ الكامل بيتم على جهاز الكلود','جرّب تبعت رابط فيديو وتقولي: فرغلى الفديو'],
+ montage:['أعمل مونتاج: قص وتجميع ونص وترجمة على الفيديو','ارفع الفيديو وقولي عايز تقص منين لفين، والمونتاج بيتم على جهاز الكلود','جرّب ترفع فيديو وتقولي: قص أول دقيقة'],
+ schedule:['أجدول شغل يتنفذ لوحده في معاده حتى وجهازك مقفول، عن طريق السيرفر السحابي','قولي «جدول أخبار كذا كل يوم الساعة كذا»','جرّب تقولي: جدول أخبار الدهب كل يوم الساعة ٩'],
+ remember:['أفتكر اللي تقولهولي وأرجعله لما تسألني','قولي «افتكر إن كذا» وأنا أحفظها','جرّب تقولي: افتكر إن اجتماعي يوم الخميس'],
+ tasks:['أضيف مهامك وأعرضها لك لما تطلب','قولي «ضيف مهمة كذا» أو «اعرض المهام»','جرّب تقولي: ضيف مهمة أراجع الإعلانات'],
+ reminder:['أفكّرك في المعاد اللي تقوله','قولي «فكرني بعد كذا دقيقة»','جرّب تقولي: فكرني بعد ١٠ دقيقة'],
+ training:['أتعلّم منك: من فيديو أو صورة أو نص أو ريكورد، وأحفظها مهارة أستخدمها بعد كده','ابعت الحاجة واكتب جنبها «اتدرب»','جرّب تبعتلي أي حاجة وتقولي: اتدرب على دي'],
+ video:['أحلّل رابط الفيديو وأفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة منه بعد كده','ابعت الرابط وأنا أشتغل عليه، والتفريغ الكامل على جهاز الكلود','جرّب تبعت رابط يوتيوب وتقولي: حلل الفيديو ده'],
+ chart:['أحلّل الشارت فنيًا: اتجاه ودعم ومقاومة وسيناريوهات ومخاطرة','ارفع صورة الشارت أو قولي اسم العملة','جرّب ترفع صورة شارت الدهب وتقولي: حلل الشارت'],
+ realestate:['أفرز إعلانات العقارات وأرتّبها وأكتب إعلان بيع وأديك استشارة قانونية عامة','الصق الإعلانات من ➕ ← 🏢 مستشار عقارات واسألني','جرّب تقولي: عايز شقة تمليك في مدينتي'],
+ browser:['أشتغل على المواقع زي موظف متصفح: أفتح وأبحث وأملأ وأصوّر النتيجة، وبقف عند تسجيل الدخول والتحقق عشانك، والإرسال والنشر والدفع بموافقتك','قولي «اعمل مهمة متصفح على موقع كذا عشان كذا»','جرّب تقولي: اعمل مهمة متصفح ودوّر على شقق في مدينتي'],
+ imagegen:['أرسم صورة واقعية لو نموذج الصور مربوط عندك، ومن غيره أعمل تصميم توضيحي وأعدّل صورك الحقيقية','اربط نموذج الصور من ➕ ← 🧠 وقولي «اعمل صورة واقعية لكذا»','جرّب تقولي: اعمل صورة واقعية لأسد وقت الغروب'],
+ file:['أحلّل الملفات وأفصّصها: ورد وإكسيل وPDF وصور وصوت وفيديو وZIP وحتى EXE من غير ما أشغّله','ارفع الملف من ➕ وقولي عايز تعرف عنه إيه','جرّب ترفع أي ملف وتقولي: حلل الملف ده'],
+ translate:['أترجم لك بين العربي ولغات تانية','قولي «ترجم دي» وحط النص','جرّب تقولي: ترجم «صباح الخير» للإنجليزي']
+};
+function capabilityQuestion(q){
+ const n=normQ(q);
+ if(!n||/^(لو|اذا|لو سمحت اعمل)/.test(n))return null;
+ if(/تعرف تعمل ايه|بتعرف تعمل ايه|تقدر تعمل ايه|بتعمل ايه|قدراتك/.test(n))return null; /* سؤال عام، له رده */
+ const ask=/(^| )(هو انت |انت |انتي |هل )?(بتعرف|تعرف|بتقدر|تقدر|تستطيع|تعرفش|تقدرش|ينفع|فيك|عندك امكانيه|عندك قدره)( |$)/.test(n);
+ if(!ask)return null;
+ let intent=null;
+ if(/متصفح|كانفا|canva|ادخل موقع|افتح موقع|مواقع/.test(n))intent='browser';
+ else if(/صوره واقعيه|ارسم|رسم صوره|توليد صوره/.test(n))intent='imagegen';
+ else if(/ترجم|ترجمه/.test(n)&&!/فيديو|مونتاج/.test(n))intent='translate';
+ else if(/حلل ملف|تحليل ملف|exe|ملف تثبيت/.test(n))intent='file';
+ else{const det=classifyIntent(q);if(det.score>=3)intent=det.intent;}
+ const info=intent&&CAPABILITY_INFO[intent];
+ if(!info)return {intent:null,answers:[
+  'قولي الطلب نفسه يا صاحبي وأنا أنفّذه على طول، أو أقولك أقرب طريقة تتعمل بيها.',
+  'جرّب تطلبها مني على طول يا صاحبي، وأنا أخلّصها لك أو أظبطلك أقرب حل.',
+  'اطلبها زي ما هي يا صاحبي وأنا أتصرف، من غير ما نلف حوالين السؤال.']};
+ return {intent,answers:[
+  'أيوه يا صاحبي، أعرف '+info[0]+'. '+info[1]+'. '+info[2]+'.',
+  'طبعًا يا صاحبي، أقدر '+info[0]+'. '+info[1]+'. '+info[2]+'.',
+  'أكيد يا صاحبي، دي من شغلتي: '+info[0]+'. '+info[1]+'. '+info[2]+'.']};}
+
 function isBgOp(q){const c=classifyIntent(q);return c.intent==='bg'&&c.score>=4;}
 function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
  if(c.intent==='bg'&&c.score>=4)return true; /* الخلفية لها الأولوية على التحسين */
  if(c.intent==='enhance'&&c.score>=4)return true;
  return /قص مربع|اكتب عليها/.test(n);}
-function guessLabel(q){const c=classifyIntent(q||'');
+function guessLabel(q){if(capabilityQuestion(q||''))return 'بيجهّز الرد…';const c=classifyIntent(q||'');
  if(c.score>=4&&c.label)return c.label;
  return 'بيجهّز الرد…';}
 function createPending(pair,label,afterEl){const d=document.createElement('div');d.className='msg bot';if(afterEl&&afterEl.parentNode===chat)chat.insertBefore(d,afterEl.nextSibling);else chat.appendChild(d);
@@ -524,7 +574,7 @@ async function advisorText(q){const cloud=await cloudCall('chat',{text:q,reData:
  return null;}
 async function brainReply(q,pair){const t=await advisorText(q);return t?reply(tidyReply(t,q),pair):null;}
 function advisorConnected(){const c=store.get('cloud',{}),b=store.get('brain',{});return !!(c.url||b.ollama||b.key);}
-async function searchReply(q,pair){const topic=q.replace(/ابحثلي عن|ابحث عن|دورلي على|دور على|دور علي|جيبلي|هاتلي|أخبار|اخبار|سرش عن/g,'').trim()||q;
+async function searchReply(q,pair){const topic=q.replace(/اعملي سيرش عن|اعمل سيرش عن|اعمل سيرش|سيرش في النت عن|سيرش فى النت عن|سيرش عن|سرش عن|ابحثلي عن|ابحث عن|دورلي على|دور على|دور علي|جيبلي|هاتلي|أخبار|اخبار/g,'').trim()||q;
  return taskReply('بيبحث دلوقتي',['بيسأل محرك البحث','بيجمع النتيجة'],async()=>{
   try{const r=await fetchT('https://api.duckduckgo.com/?q='+encodeURIComponent(topic)+'&format=json&no_html=1',{},12000);
    const j=await r.json();if(j.AbstractText)return 'لقيت ده يا صاحبي:\n'+j.AbstractText+(j.AbstractURL?'\nالمصدر: '+j.AbstractURL:'');}catch(e){}
@@ -618,6 +668,8 @@ function makeInlinePending(d,pair,label){
   if(pending===p)pending=null;if(activePending===p)activePending=null;return d;};
  pending=p;activePending=p;p.render();return p;}
 async function alternativeReply(q,pair,p){
+ const capQ=capabilityQuestion(q);
+ if(capQ)return pickDifferent(capQ.answers,pair);
  const n=normQ(q),now=new Date();
  /* ردود بسيطة: نسخ مختلفة فعلًا كل دوسة */
  if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return pickDifferent([
@@ -773,6 +825,8 @@ async function advisorClassify(q){
  }catch(e){}
  return null;}
 async function process(q,pair,p){
+ const capQ=capabilityQuestion(q);
+ if(capQ)return reply(pick('cap',capQ.answers),pair);
  if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
  if(isImageOp(q))return imageOp(q,pair);
  const dtKind=dateTimeKind(q);
@@ -874,7 +928,7 @@ async function process(q,pair,p){
    let title='';try{const r=await fetchT('https://noembed.com/embed?url='+encodeURIComponent(url),{},8000);const j=await r.json();title=j.title||'';}catch(e){}
    const vv=store.get('videos',[]);if(vv.length){vv[vv.length-1].title=title;store.set('videos',vv);}if(workerCfg()){const res=(await workerTool('video_analyze',[url,8,''],900000)).json;const vv2=store.get('videos',[]);if(vv2.length){vv2[vv2.length-1].transcript=res.transcript.timestamped;store.set('videos',vv2);}const blob=new Blob([res.transcript.timestamped],{type:'text/plain;charset=utf-8'});const wrap=document.createElement('div');wrap.append(downloadCard('تفريغ-الفيديو.txt',blob));return {text:'حللت الفيديو على جهاز الكلود يا صاحبي 🖥️ التفريغ الكامل بالتوقيتات محفوظ في ذاكرة الفيديو:\n'+res.transcript.timestamped.slice(0,1500),node:wrap};}return 'حفظت الفيديو يا صاحبي'+(title?': «'+title+'»':'')+'\nالتفريغ الكامل محتاج جهاز الكلود (Whisper) — اربطه من ➕ ← 🖥️ وأفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة من غير ما نرجع للرابط.';},pair);}
  if(/عقارات|مستشار عقاري|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|تنازل/.test(q)&&!/تعليق صوتي|تعليق صوتى/.test(q))return reReply(q,pair);
- if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q)&&!/ملف|جدول/.test(q))
+ if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q)&&!/ملف|جدول|سيرش|سرش|ابحث|دور على|دور علي/.test(q))
   return reply('تحليل الشارت يا صاحبي:\n• الاتجاه العام: حدده من القمم والقيعان على الإطار الأكبر\n• الدعم والمقاومة: أقرب مستويات لمسها السعر أكتر من مرة\n• السيناريو الأقرب: استمرار الاتجاه لو كسر المقاومة بثبات، وانعكاس لو فقد الدعم\n• إدارة المخاطرة: ما تخاطرش بأكتر من ١-٢٪ في الصفقة\nارفع صورة الشارت وأنا أقرأ ألوانه واتجاهه من الصورة نفسها.\n⚠️ ده تحليل تعليمي مش نصيحة مالية.',pair);
  if(/تعليق صوتي|تعليق صوتى|فويس أوفر/.test(q)){const topic=q.replace(/اعملي|اعملى|اعمل|تعليق صوتي|تعليق صوتى|فويس أوفر/g,'').trim();
   const script='لو بتدور على حاجة مميزة يا صاحبي، يبقى '+topic+' معمول علشانك. فرصة حقيقية ما تتفوتش، تواصل معانا دلوقتي واحجز معاينتك.';
@@ -892,7 +946,7 @@ async function process(q,pair,p){
  if(/ملف ورد|ملف وورد|شيت|إكسيل|اكسيل|بوربوينت|باوربوينت|جدول|pdf/i.test(q))return office(q,pair);
  if(/فرّغ|فرغ|تفريغ|اكتب اللي اتقال/.test(q)&&workerCfg())return workerTranscribe(q,pair);
  if(/مونتاج|قص الفيديو|اجمع الفيديو/.test(q)&&workerCfg())return workerMontage(q,pair);
- if(/ابحث عن|دور على|أخبار|اخبار/.test(q))return searchReply(q,pair);
+ if(/ابحث عن|دور على|دور علي|أخبار|اخبار|سيرش|سرش/.test(q))return searchReply(q,pair);
  if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return reply(pick('hi',['أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.','الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟','تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟','بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟','أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.']),pair);
  /* طبقة الفهم المرنة: طلب قابل للتنفيذ ما يقعش في رد عام أبدًا */
  const det=classifyIntent(q);
