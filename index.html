@@ -27,7 +27,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 #attachHint{max-width:820px;margin:0 auto 6px;font-size:14px;color:#0b6e5d;display:none}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mEmployee">🧑‍💼 هوية الموظف</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mEmployee">🧑‍💼 هوية الموظف</button><button id="mN8n">🔀 n8n أتمتة</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -378,6 +378,7 @@ function toolArms(){
   {id:'sites',name:'🔗 ذراع المواقع',status:sites?('مربوط '+sites+' موقع'):'جاهز للربط',detail:'موظف متصفح بحساب عمل خاص بيه وبروفايل دائم على جهاز الكلود يسجل دخوله في المواقع (Canva وغيره) بموافقتك، ويقف عند CAPTCHA والتحقق، والنشر والدفع بموافقة صريحة'},
   {id:'realestate',name:'🏢 ذراع العقارات',status:store.get('reData','')?'مربوط بداتا إعلانات':'جاهز',detail:'فرز وترتيب إعلانات، كتابة إعلان، استشارة قانونية عامة'},
   {id:'schedule',name:'⏰ ذراع الجدولة',status:cloud?'مربوط بالسيرفر السحابي':'يحتاج السيرفر السحابي',detail:'شغل مجدول يتنفذ في معاده حتى والجهاز مقفول'},
+  {id:'n8n',name:'🔀 ذراع أتمتة n8n',status:n8nCfg()?'مربوط':'جاهز للربط',detail:'سير عمل أتمتة يشتغل من الشات بـ«شغّل سير عمل n8n» ويرجع النتيجة هنا، وداخل منظومة الإيقاظ المتبادلة'},
   {id:'advisor',name:'🧠 المستشار',status:advisor?'مربوط':'مش مربوط',detail:'Gemini وغيره: فهم وتخطيط وكتابة وتحليل، وأي حاجة أقف فيها يرجع له ويعلمني'}];}
 function armsText(){return toolArms().map(a=>a.name+' — '+a.status+': '+a.detail).join('\n');}
 
@@ -649,7 +650,7 @@ function selfKnowledgeAnswers(){
    '. وكل طلب بيعدي عليّا بيتسجل للتعلم ('+log.length+' لحد دلوقتي)، فاللي فهمته من المستشار مرة بعمله لوحدي بعد كده أسرع.'
   :'لسه دفتر تعلمي فاضي يا صاحبي: أول كلمة ما أفهمهاش بسأل المستشار عن معناها الأكيد وأحفظها، وأول ما تدربني بـ«اتدرب» بحفظها مهارة، وبعدها أعملها لوحدي من غير ما أسأل تاني.';
  const status='حاليًا: السيرفر السحابي '+(cloud?'مربوط ☁️':'مش مربوط')+'، جهاز الكلود '+(worker?'مربوط 🖥️':'مش مربوط')+
-  '، المستشار '+(advisor?'مربوط':'مش مربوط')+'.';
+  '، n8n '+(n8nCfg()?'مربوط 🔀':'مش مربوط')+'، المستشار '+(advisor?'مربوط':'مش مربوط')+'.';
  const mine=[
   'أفهم كلامك بأي لهجة حتى لو الكلمة ناقصة أو مكتوبة غلط، وأنفذ من شات واحد وكل حاجة في الخلفية',
   'أعمل ملفات ورد وإكسيل وبوربوينت وPDF وجداول مؤطرة، ببطاقة تنزيل على طول، ولو حددت النص بالحرف أنفذه زي ما هو من غير زيادات',
@@ -1317,7 +1318,9 @@ async function workerTool(name,args,ms){
  const fast={bg_remove:['/bg-remove','file'],enhance:['/enhance','file'],
   transcribe:['/transcribe','file'],montage:['/montage','files'],
   voiceover:['/voiceover','json'],video_analyze:['/video-analyze','json'],
-  browser_task:['/browser-task','json'],health:['/health','json']};
+  browser_task:['/browser-task','json'],health:['/health','json'],
+  workflow_run:['/workflow/run','json'],n8n_webhook:['/n8n/webhook','json'],
+  workflow_list:['/workflow/list','json'],n8n_status:['/n8n/status','json']};
  let lastErr=null;
  for(const dev of workerDevices()){
   try{
@@ -1335,7 +1338,9 @@ async function workerTool(name,args,ms){
                             approved:!!args[2],employee_email:args[3]||'',
                             employee_login:!!args[4],
                             browser:args[5]||'auto',
-                            task_hint:args[6]||''}:{};
+                            task_hint:args[6]||''}:
+     name==='workflow_run'?{name:args[0],payload:JSON.parse(args[1]||'{}')}:
+     name==='n8n_webhook'?{path:args[0],payload:JSON.parse(args[1]||'{}')}:{};
     opts.headers['Content-Type']='application/json';
     opts.body=JSON.stringify(body);}
    else{const fd=new FormData();
@@ -1361,12 +1366,79 @@ async function workerTool(name,args,ms){
   }catch(e){lastErr=e;
    if(/401|403|توكن|كلمة سر/.test(e.message))throw e;}}
  throw lastErr||new Error('جهاز الكلود مش مربوط يا صاحبي');}
+/* ---------- n8n: ذراع أتمتة مع اللي عاملينه، مش مكانه ----------
+   الربط بيحفظ رابط الـ Space ومسار الـ Webhook الافتراضي وسر اختياري
+   في متصفح المستخدم بس. التشغيل بينادي Webhook سير العمل ويرجع
+   النتيجة في الشات، وn8n داخل منظومة الإيقاظ المتبادلة. */
+function n8nCfg(){const c=store.get('n8n',{});return c&&c.url?c:null;}
+function n8nBase(url){let u=String(url||'').trim().replace(/\/+$/,'');
+ if(u&&!/^https?:\/\//i.test(u))u='https://'+u;return u;}
+function saveN8n(url,path,secret){const rec={url:n8nBase(url),
+ path:String(path||'assistant').trim().replace(/^\/+|\/+$/g,'')||'assistant',
+ secret:String(secret||'').trim(),at:new Date().toISOString()};
+ store.set('n8n',rec);return rec;}
+function n8nGuide(){return 'الأتمتة شغالة مجانًا جوه جهاز الكلود نفسه يا صاحبي 🔀، من غير Docker مدفوع:\n'+
+ '١) قولي «شغّل سير عمل n8n» وأنفّذ بمحرك سير العمل المدمج على جهاز الكلود وأرجعلك النتيجة هنا.\n'+
+ '٢) n8n الحقيقي اختياري جوه نفس الجهاز: حط N8N_EMBED=1 في أسرار جهاز الكلود واعمل Restart، هيجهّز في الخلفية (أول مرة دقايق) وينادى من الشات بمنفذ داخلي محمي.\n'+
+ '٣) أو اربط n8n خارجي لو عندك: «اربط n8n» وبعده الرابط.\n'+
+ 'بصراحة: محرر n8n الحقيقي مش مكشوف للإنترنت أمانًا، وتخزينه مؤقت بيضيع مع إعادة تشغيل الجهاز المجاني، والمحرك المدمج هو المضمون دايمًا.';}
+function n8nConnectReply(q,pair){
+ const m=q.match(/https?:\/\/[^\s]+/)||q.match(/[\w-]+\.[\w.-]*hf\.space[^\s]*/i);
+ if(!m)return reply(n8nGuide(),pair);
+ const cur=n8nCfg()||{};const rec=saveN8n(m[0],cur.path,cur.secret);
+ return reply('تمام يا صاحبي، n8n اتربط 🔀\nالرابط: '+rec.url+
+  '\nمسار الـ Webhook الافتراضي: '+rec.path+
+  '\nاتأكد إن سير العمل مفعّل Active وفيه عقدة Webhook بـ POST على المسار ده وعقدة Respond to Webhook، وبعدين قولي «شغّل سير عمل n8n».'+
+  '\nوللإيقاظ وانت قافل، ضيف N8N_URL بنفس الرابط في Script Properties بتاعة السيرفر السحابي.',pair);}
+function n8nRunReply(q,pair){
+ const cfg=n8nCfg();
+ if(!cfg){ /* البديل المجاني: أتمتة مدمجة على جهاز الكلود الحالي */
+  if(!workerCfg())return reply('اربط جهاز الكلود الأول يا صاحبي من ➕ ← 🖥️، والأتمتة المدمجة تشتغل عليه مجانًا من غير Docker.\n'+n8nGuide(),pair);
+  const pm2=q.match(/n8n\s+([a-z0-9][a-z0-9\-_\/]*)/i);
+  const name=(pm2&&!/^https?$/i.test(pm2[1]))?pm2[1]:'assistant';
+  return taskReply('بيشغّل سير العمل على جهاز الكلود',['بيصحّي جهاز الكلود لو نايم','بينفّذ سير العمل: '+name,'بيستنى النتيجة'],async()=>{
+   const res=await workerTool('n8n_webhook',[name,JSON.stringify({source:'assistant-chat',message:q,path:name,at:new Date().toISOString()})],180000);
+   const j=res.json||{};
+   return 'نتيجة سير العمل يا صاحبي 🔀 ('+name+(j.engine?' — '+j.engine:'')+'):\n'+
+    String(j.message||JSON.stringify(j.result||j,null,2)).slice(0,3000)+
+    (j.note?'\n'+j.note:'');},pair);}
+ const pm=q.match(/n8n\s+([a-z0-9][a-z0-9\-_\/]*)/i);
+ const path=(pm&&!/^https?$/i.test(pm[1]))?pm[1]:cfg.path;
+ return taskReply('بيشغّل سير عمل n8n',['بيصحّي n8n لو نايم','بينادي الـ Webhook: '+path,'بيستنى النتيجة'],async()=>{
+  const headers={'Content-Type':'application/json'};
+  if(cfg.secret)headers['x-n8n-secret']=cfg.secret;
+  let r;try{r=await fetchT(cfg.url+'/webhook/'+path,{method:'POST',headers,
+   body:JSON.stringify({source:'assistant-chat',message:q,path,at:new Date().toISOString()})},120000);}
+  catch(e){throw new Error('ما وصلتش لـ n8n يا صاحبي، ممكن يكون نايم وبيصحى أو الرابط مش مظبوط. قولي «حالة النوم» وأفحصه، أو جرّب تاني بعد دقيقة.');}
+  const text=await r.text();
+  if(!r.ok)throw new Error(r.status===404?
+   'n8n رد 404 يا صاحبي: سير العمل مش مفعّل Active أو مسار الـ Webhook مش «'+path+'». فعّله من n8n وجرّب تاني.':
+   'n8n رد بخطأ '+r.status+' يا صاحبي. راجع سير العمل والسر لو مفعّل Header Auth، وجرّب تاني.');
+  let out=text.trim();
+  try{const j=JSON.parse(text);
+   out=(j&&(j.message||j.text||j.result))?String(j.message||j.text||j.result):
+    JSON.stringify(j,null,2);}catch(e){}
+  return 'نتيجة سير عمل n8n يا صاحبي 🔀 ('+path+'):\n'+(out||'خلص من غير ما يرجع كلام.').slice(0,3000);},pair);}
+async function n8nHealth(){const cfg=n8nCfg();if(!cfg)return null;
+ const t0=Date.now();
+ for(const path of ['/healthz','/']){
+  try{const r=await fetchT(cfg.url+path,{},15000);
+   if(r.ok)return{name:'n8n',awake:true,ms:Date.now()-t0};}catch(e){}}
+ return{name:'n8n',awake:false,ms:Date.now()-t0};}
+function n8nCommand(q,pair){if(!/n8n/i.test(q))return null;
+ const n=normQ(q);
+ if(/حاله n8n|n8n صاحي|n8n نايم|صحي n8n/.test(n))return wakeReply(q,pair);
+ if(/اربط|ربط|connect/.test(n))return n8nConnectReply(q,pair);
+ if(/شغل|نفذ|run|سير عمل|workflow/.test(n))return n8nRunReply(q,pair);
+ return reply(n8nCfg()?
+  'n8n الخارجي مربوط يا صاحبي 🔀 ('+n8nCfg().url+'). قولي «شغّل سير عمل n8n» وأناديه، أو «حالة النوم» وأفحصه مع جهاز الكلود.':
+  'الأتمتة المدمجة على جهاز الكلود هي الأساس المجاني يا صاحبي 🔀 قولي «شغّل سير عمل n8n» وأنفّذها.\n'+n8nGuide(),pair);}
 /* منظومة إيقاظ متبادلة: الشات يفحص ويوقظ الجهازين كل ١٠ دقايق وهو
    مفتوح، والسيرفر السحابي يوقظ كل ٣٠ دقيقة والجهاز مقفول، والواجهة
    الأمامية serverless صاحية دايمًا. عاملين بالتبادل، وتنبيه لو نام.
    بصراحة مفيش ضمان أبدي على المجاني، بس أول طلب بيصحي والاحتياطي يغطي. */
 async function wakeCheck(source){
- const devs=workerDevices();if(!devs.length)return null;
+ const devs=workerDevices();const n8=n8nCfg();if(!devs.length&&!n8)return null;
  const checks=await Promise.all(devs.map(async(d,i)=>{
   const t0=Date.now();
   for(const path of ['/config','/health','/wake']){
@@ -1374,6 +1446,7 @@ async function wakeCheck(source){
     if(r.ok)return{name:i?'الاحتياطي':'الأساسي',awake:true,ms:Date.now()-t0};}
    catch(e){}}
   return{name:i?'الاحتياطي':'الأساسي',awake:false,ms:Date.now()-t0};}));
+ if(n8)checks.push(await n8nHealth());
  const any=checks.some(c=>c.awake);
  const rec={at:new Date().toISOString(),source:source||'chat',any_awake:any,devices:checks};
  store.set('wakeStatus',rec);
@@ -1382,10 +1455,10 @@ async function wakeCheck(source){
    {body:'أول طلب هيصحيه، والاحتياطي بيغطي لو مربوط.'});}catch(e){}
  return rec;}
 function wakeStatusText(rec){
- if(!workerDevices().length)return 'جهاز الكلود مش مربوط أصلًا يا صاحبي — اربطه من ➕ ← 🖥️ وبعدها منظومة الإيقاظ تشتغل: السيرفر يوقظه كل ٣٠ دقيقة والشات كل ١٠ دقايق وهو مفتوح.';
+ if(!workerDevices().length&&!n8nCfg())return 'جهاز الكلود مش مربوط أصلًا يا صاحبي — اربطه من ➕ ← 🖥️ وبعدها منظومة الإيقاظ تشتغل: السيرفر يوقظه كل ٣٠ دقيقة والشات كل ١٠ دقايق وهو مفتوح.';
  if(!rec)return 'لسه ما فحصتش يا صاحبي، قولي «صحّي الجهاز» وأفحص وأوقظ دلوقتي.';
- return 'حالة جهاز الكلود يا صاحبي:\n'+rec.devices.map(c=>
-  (c.name==='الأساسي'?'🖥️ الأساسي':'🖥️ الاحتياطي')+': '+(c.awake?'صاحي ✅':'نايم 💤')+
+ return 'حالة النوم يا صاحبي:\n'+rec.devices.map(c=>
+  (c.name==='n8n'?'🔀 n8n':c.name==='الأساسي'?'🖥️ الأساسي':'🖥️ الاحتياطي')+': '+(c.awake?'صاحي ✅':'نايم 💤')+
   ' ('+Math.round(c.ms/100)/10+' ثانية)').join('\n')+
   '\nآخر فحص: '+new Date(rec.at).toLocaleString('ar-EG')+
   '\nمنظومة الإيقاظ: السيرفر السحابي كل ٣٠ دقيقة + الشات كل ١٠ دقايق وهو مفتوح + الواجهة الأمامية صاحية دايمًا، وعاملين بالتبادل. بصراحة مفيش ضمان أبدي على المجاني، بس أول طلب بيصحيه والاحتياطي بيغطي.';}
@@ -1396,12 +1469,12 @@ async function wakeReply(q,pair){
  return reply(wakeStatusText(rec),pair);}
 let wakeTimer=null;
 function startWakeLoop(){
- if(wakeTimer||!workerDevices().length)return;
+ if(wakeTimer||(!workerDevices().length&&!n8nCfg()))return;
  wakeTimer=setInterval(()=>{if(!document.hidden)wakeCheck('chat-loop');},10*60*1000);
  document.addEventListener('visibilitychange',()=>{
   if(!document.hidden)wakeCheck('chat-visible');});}
 function workerWarmup(){ /* ping خفيف أول ما الشات يفتح، قبل حد الخمول مش بعده */
- const devs=workerDevices();if(!devs.length)return;
+ const devs=workerDevices();if(!devs.length&&!n8nCfg())return;
  let shown=null;const slow=setTimeout(()=>{shown=createPending(null,'جهاز الكلود بيجهّز نفسه…');},2500);
  wakeCheck('chat-open').then(rec=>{
   clearTimeout(slow);
@@ -1811,6 +1884,7 @@ async function process(q,pair,p){
  if(/اعمل حساب الموظف|هوية الموظف|جهز الموظف|انشئ حساب.*موظف|أنشئ حساب.*موظف/.test(normQ(q))&&!/افتح حساب الموظف|سجل|يدخل|دخول/.test(normQ(q)))return employeeSetupReply(pair);
  {const sq=sessionStatusQuestionReply(q,pair);if(sq)return sq;}
  if(/حالة النوم|صاحي ولا نايم|الجهاز صاحي|الجهاز نايم|صحي الجهاز|صحّي الجهاز|ايقظ الجهاز|أيقظ الجهاز|حالة جهاز الكلود/.test(normQ(q)))return wakeReply(q,pair);
+ {const n8=n8nCommand(q,pair);if(n8)return n8;}
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
@@ -2105,6 +2179,18 @@ document.getElementById('mEmployee').onclick=()=>{menu.style.display='none';
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())){reply('الإيميل ده شكله مش مظبوط يا صاحبي، راجعه وحطه تاني من ➕ ← 🧑‍💼 هوية الموظف.');return;}
  const rec=saveEmployeeIdentity(email);
  reply('تمام يا صاحبي، هوية الموظف بقت '+rec.email+' 🧑‍💼\nحط نفس الإيميل وكلمة السر في المتغيرات السرية على جهاز الكلود (EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD) عشان الموظف يسجل دخوله من عنده، وبعدين قولي «سجل دخول الموظف فى كانفا». كلمة السر ما بتتحفظش في الشات ولا الكود.');};
+document.getElementById('mN8n').onclick=()=>{menu.style.display='none';
+ const c=n8nCfg()||{};
+ const url=prompt('🔀 n8n أتمتة يا صاحبي\nحط رابط n8n Space (شكله https://اسمك-personal-assistant-n8n.hf.space) أو سيبه فاضي للأتمتة المدمجة المجانية على جهاز الكلود:',c.url||'');
+ if(url===null)return;
+ if(!url.trim()){store.set('n8n',{});reply('تمام يا صاحبي، هنستخدم الأتمتة المدمجة المجانية على جهاز الكلود 🔀 قولي «شغّل سير عمل n8n».');return;}
+ const path=prompt('مسار الـ Webhook الافتراضي في سير العمل:',c.path||'assistant');
+ if(path===null)return;
+ const secret=prompt('سر الـ Webhook الاختياري (Header Auth باسم x-n8n-secret، بيتحفظ في متصفحك بس) أو سيبه فاضي:',c.secret||'');
+ if(secret===null)return;
+ const rec=saveN8n(url,path,secret);
+ reply('تمام يا صاحبي، n8n اتربط 🔀\nالرابط: '+rec.url+'\nالمسار الافتراضي: '+rec.path+
+  '\nاتأكد إن سير العمل مفعّل Active، وبعدين قولي «شغّل سير عمل n8n» وأرجعلك النتيجة هنا. وقوله «حالة النوم» يعرض حالته مع جهاز الكلود.');};
 document.getElementById('mRec').onclick=()=>{menu.style.display='none';modal.style.display='block';document.getElementById('prev').innerHTML='';showRec('idle');};
 document.getElementById('mClose').onclick=()=>{modal.style.display='none';if(recStream)recStream.getTracks().forEach(t=>t.stop());};
 async function startRec(){try{recStream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(recStream);

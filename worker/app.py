@@ -79,7 +79,7 @@ def run(cmd, timeout=600):
 def health():
     return {"ok": True, "device": "cloud", "tools": [
         "bg-remove", "enhance", "transcribe", "montage",
-        "video-analyze", "browser-task", "voiceover"],
+        "video-analyze", "browser-task", "voiceover", "workflow", "n8n-embedded"],
         "browsers": ["chrome", "firefox"],
         "adblock": "uBlock Origin",
         "secret_set": bool(SECRET)}
@@ -977,6 +977,278 @@ def voiceover(req: VoiceReq, x_worker_token: str | None = Header(None),
 
 
 # ---------------- واجهة Gradio (Hugging Face Spaces المجانية) ----------------
+
+# ---------------- أتمتة مدمجة: محرك سير عمل + n8n داخلي اختياري ----------------
+# Docker على Hugging Face مدفوع عند المستخدم، فالبديل المجاني طبقتين:
+# ١) محرك سير عمل مدمج هنا دايمًا (خطوات JSON: set/http/delay/condition)
+#    بيتنادى من الشات كـ webhook محمي بتوكن الجهاز، من غير أي حساب إضافي.
+# ٢) n8n حقيقي اختياري جوه نفس الجهاز (N8N_EMBED=1): بينزّل Node 24
+#    وn8n 2.x بـ npm في مجلد مؤقت وبيشغّله على منفذ داخلي 127.0.0.1:5678،
+#    والشات ينادي Webhook بتاعه من هنا بالتوكن. محرر n8n نفسه مش مكشوف
+#    للإنترنت (أمان)، وسير العمل بيتحفظ مؤقتًا وبيضيع مع إعادة تشغيل
+#    الـ Space المجاني، وتركيبه أول مرة بياخد دقايق ومساحة كبيرة (~3GB).
+import threading as _threading
+import time as _time
+import urllib.error as _urlerr
+
+_WF_FILE = TMP / "workflows.json"
+_WF_SEED = {"assistant": {"name": "assistant", "steps": [
+    {"type": "set", "name": "hello",
+     "value": {"message": "سير العمل المدمج شغال يا صاحبي 🔀",
+               "echo": "{{input.message}}"}}]}}
+
+
+def _wf_load():
+    try:
+        data = json.loads(_WF_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data:
+            return data
+    except Exception:
+        pass
+    return json.loads(json.dumps(_WF_SEED))
+
+
+def _wf_save_all(data):
+    _WF_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _wf_template(value, ctx):
+    if isinstance(value, str):
+        def repl(m):
+            cur = ctx
+            for part in m.group(1).strip().split("."):
+                if isinstance(cur, dict) and part in cur:
+                    cur = cur[part]
+                else:
+                    return ""
+            return cur if isinstance(cur, str) else json.dumps(cur, ensure_ascii=False)
+        return re.sub(r"\{\{([^}]+)\}\}", repl, value)
+    if isinstance(value, dict):
+        return {k: _wf_template(v, ctx) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_wf_template(v, ctx) for v in value]
+    return value
+
+
+def run_workflow(name, payload=None):
+    """تنفيذ سير عمل مدمج بالاسم. payload هو جسم الـ webhook من الشات."""
+    workflows = _wf_load()
+    wf = workflows.get(name or "assistant")
+    if not wf:
+        raise HTTPException(404, "سير العمل «" + str(name) + "» مش موجود على جهاز الكلود يا صاحبي. الموجود: " + "، ".join(workflows))
+    ctx = {"input": payload or {}, "steps": {}}
+    log = []
+    for i, step in enumerate(wf.get("steps") or []):
+        kind = str(step.get("type") or "set").lower()
+        sname = str(step.get("name") or ("step" + str(i + 1)))
+        if kind == "set":
+            out = _wf_template(step.get("value"), ctx)
+        elif kind == "delay":
+            secs = min(30.0, max(0.0, float(step.get("seconds") or 0)))
+            _time.sleep(secs)
+            out = {"delayed_seconds": secs}
+        elif kind == "http":
+            url = str(_wf_template(step.get("url") or "", ctx))
+            host = (urlparse(url).hostname or "").lower()
+            if not url.startswith(("http://", "https://")) or any(
+                    host == h or host.endswith("." + h) for h in BLOCKED_HOSTS):
+                raise HTTPException(403, "رابط خطوة http مش مسموح يا صاحبي: " + url[:120])
+            body = _wf_template(step.get("body"), ctx)
+            req = urllib.request.Request(
+                url, method=str(step.get("method") or "GET").upper(),
+                data=json.dumps(body).encode() if body is not None else None,
+                headers={"Content-Type": "application/json",
+                         "User-Agent": "personal-assistant-workflow"})
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    raw = r.read(512 * 1024).decode("utf-8", "replace")
+                    status = r.status
+            except _urlerr.HTTPError as e:
+                raw, status = e.read(512 * 1024).decode("utf-8", "replace"), e.code
+            try:
+                out = {"status": status, "body": json.loads(raw)}
+            except Exception:
+                out = {"status": status, "body": raw[:4000]}
+        elif kind == "condition":
+            left = str(_wf_template(step.get("left") or "", ctx))
+            right = str(_wf_template(step.get("right") or "", ctx))
+            ok = (left == right) if step.get("op") == "equals" else (right in left)
+            out = {"condition": ok}
+            ctx["steps"][sname] = out
+            log.append({"step": sname, "type": kind, "ok": True})
+            if not ok:
+                break
+            continue
+        else:
+            raise HTTPException(400, "نوع خطوة مش معروف يا صاحبي: " + kind)
+        ctx["steps"][sname] = out
+        log.append({"step": sname, "type": kind, "ok": True})
+    last = ctx["steps"][log[-1]["step"]] if log else {}
+    message = last.get("message") if isinstance(last, dict) else None
+    return {"ok": True, "engine": "builtin", "workflow": name or "assistant",
+            "message": message or "سير العمل خلص يا صاحبي 🔀",
+            "result": last, "log": log}
+
+
+class WorkflowReq(BaseModel):
+    name: str = "assistant"
+    payload: dict = {}
+
+
+class WorkflowSaveReq(BaseModel):
+    name: str
+    steps: list = []
+
+
+@app.post("/workflow/run")
+def workflow_run(req: WorkflowReq, x_worker_token: str | None = Header(None),
+                 authorization: str | None = Header(None)):
+    auth(x_worker_token, authorization)
+    return run_workflow(req.name, req.payload)
+
+
+@app.post("/workflow/save")
+def workflow_save(req: WorkflowSaveReq, x_worker_token: str | None = Header(None),
+                  authorization: str | None = Header(None)):
+    auth(x_worker_token, authorization)
+    if not re.fullmatch(r"[a-z0-9][a-z0-9\-_]{0,60}", req.name or ""):
+        raise HTTPException(400, "اسم سير العمل لازم إنجليزي صغير وأرقام وشرطات يا صاحبي")
+    data = _wf_load()
+    data[req.name] = {"name": req.name, "steps": req.steps}
+    _wf_save_all(data)
+    return {"ok": True, "saved": req.name, "workflows": sorted(data)}
+
+
+@app.get("/workflow/list")
+def workflow_list(x_worker_token: str | None = Header(None),
+                  authorization: str | None = Header(None)):
+    auth(x_worker_token, authorization)
+    return {"ok": True, "workflows": sorted(_wf_load())}
+
+
+# --- n8n حقيقي اختياري داخل نفس الجهاز (منفذ داخلي بس) ---
+_N8N = {"proc": None, "state": "off", "error": ""}
+_N8N_LOCK = _threading.Lock()
+N8N_INTERNAL = "http://127.0.0.1:5678"
+
+
+def n8n_status():
+    if os.environ.get("N8N_EMBED") != "1":
+        return {"ok": True, "embedded": False, "state": "off",
+                "note": "n8n الحقيقي مش مفعّل؛ المحرك المدمج شغال. فعّله بـ N8N_EMBED=1 في أسرار جهاز الكلود."}
+    try:
+        with urllib.request.urlopen(N8N_INTERNAL + "/healthz", timeout=3) as r:
+            if r.status == 200:
+                return {"ok": True, "embedded": True, "state": "running"}
+    except Exception:
+        pass
+    return {"ok": True, "embedded": True, "state": _N8N["state"],
+            "error": _N8N["error"][:300]}
+
+
+def _n8n_install_and_start():
+    try:
+        _N8N["state"] = "installing"
+        import platform, tarfile
+        arch = "arm64" if platform.machine() in ("aarch64", "arm64") else "x64"
+        node_dir = TMP / "node24"
+        if not (node_dir / "bin" / "node").exists():
+            ver = os.environ.get("NODE24_VERSION", "v24.11.1")
+            url = f"https://nodejs.org/dist/{ver}/node-{ver}-linux-{arch}.tar.xz"
+            tar_path = TMP / "node24.tar.xz"
+            urllib.request.urlretrieve(url, tar_path)
+            node_dir.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(tar_path) as tf:
+                tf.extractall(node_dir, filter="data")
+            inner = next(node_dir.iterdir())
+            for item in inner.iterdir():
+                shutil.move(str(item), str(node_dir / item.name))
+            inner.rmdir()
+        npm = str(node_dir / "bin" / "npm")
+        app_dir = TMP / "n8n-app"
+        n8n_bin = app_dir / "node_modules" / ".bin" / "n8n"
+        if not n8n_bin.exists():
+            app_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run([npm, "install", "--prefix", str(app_dir),
+                            "n8n@2", "--no-audit", "--no-fund"],
+                           check=True, timeout=1800, capture_output=True, text=True)
+        env = dict(os.environ)
+        env.update({"N8N_HOST": "127.0.0.1", "N8N_PORT": "5678",
+                    "N8N_PROTOCOL": "http",
+                    "N8N_USER_FOLDER": str(TMP / "n8n-home"),
+                    "GENERIC_TIMEZONE": "Africa/Cairo",
+                    "N8N_DIAGNOSTICS_ENABLED": "false"})
+        if os.environ.get("N8N_ENCRYPTION_KEY"):
+            env["N8N_ENCRYPTION_KEY"] = os.environ["N8N_ENCRYPTION_KEY"]
+        _N8N["proc"] = subprocess.Popen(
+            [str(n8n_bin), "start"], env=env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _N8N["state"] = "starting"
+    except Exception as e:  # المحرك المدمج يفضل شغال مهما حصل
+        _N8N["state"] = "failed"
+        _N8N["error"] = str(e)[:300]
+
+
+def ensure_n8n():
+    if os.environ.get("N8N_EMBED") != "1":
+        return n8n_status()
+    with _N8N_LOCK:
+        if _N8N["state"] in ("off", "failed"):
+            _threading.Thread(target=_n8n_install_and_start, daemon=True).start()
+    return n8n_status()
+
+
+def n8n_webhook(path, payload=None):
+    """نداء Webhook n8n الداخلي من الشات عبر الجهاز (توكن الجهاز هو الحماية)."""
+    st = ensure_n8n()
+    if st["state"] != "running":
+        # احتياطي فوري: المحرك المدمج بنفس اسم المسار
+        try:
+            out = run_workflow(path or "assistant", payload)
+            out["note"] = "n8n الحقيقي لسه " + st["state"] + "، فنفّذت بالمحرك المدمج يا صاحبي."
+            return out
+        except HTTPException:
+            raise HTTPException(503, "n8n الحقيقي لسه بيجهّز (" + st["state"] +
+                                ") يا صاحبي، جرّب كمان شوية أو شغّل سير عمل مدمج.")
+    safe = re.sub(r"[^a-z0-9\-_/]", "", (path or "assistant").lower())
+    req = urllib.request.Request(
+        N8N_INTERNAL + "/webhook/" + safe, method="POST",
+        data=json.dumps(payload or {}).encode(),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            raw = r.read(512 * 1024).decode("utf-8", "replace")
+    except _urlerr.HTTPError as e:
+        raise HTTPException(e.code, "n8n الداخلي رد بخطأ " + str(e.code) +
+                            " يا صاحبي: سير العمل مفعّل؟ المسار مظبوط؟")
+    try:
+        body = json.loads(raw)
+    except Exception:
+        body = raw[:4000]
+    return {"ok": True, "engine": "n8n-embedded", "workflow": safe,
+            "message": (body.get("message") if isinstance(body, dict) else None)
+                       or "سير عمل n8n خلص يا صاحبي 🔀", "result": body}
+
+
+class N8nWebhookReq(BaseModel):
+    path: str = "assistant"
+    payload: dict = {}
+
+
+@app.get("/n8n/status")
+def n8n_status_api(x_worker_token: str | None = Header(None),
+                   authorization: str | None = Header(None)):
+    auth(x_worker_token, authorization)
+    return ensure_n8n()
+
+
+@app.post("/n8n/webhook")
+def n8n_webhook_api(req: N8nWebhookReq, x_worker_token: str | None = Header(None),
+                    authorization: str | None = Header(None)):
+    auth(x_worker_token, authorization)
+    return n8n_webhook(req.path, req.payload)
+
+
 # Docker بقى مدفوع في Spaces، فالنسخة المجانية Gradio Blank + CPU Basic
 # (أو ZeroGPU Free لو CPU Basic مقفول في الحساب). نفس الدوال اللي فوق،
 # والتوكن أول مدخل في كل دالة عشان الشات يبعته مع طلب الـ queue.
@@ -1123,6 +1395,40 @@ def gr_browser_task(token, url, steps_json="[]", approved=False,
     return json.dumps(result, ensure_ascii=False)
 
 
+def gr_workflow_run(token, name="assistant", payload_json="{}"):
+    _gr_check(token)
+    import gradio as gr
+    try:
+        result = run_workflow(name or "assistant",
+                              json.loads(payload_json or "{}"))
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+    return json.dumps(result, ensure_ascii=False)
+
+
+def gr_workflow_list(token):
+    _gr_check(token)
+    return json.dumps({"ok": True, "workflows": sorted(_wf_load()),
+                       "n8n": n8n_status()}, ensure_ascii=False)
+
+
+def gr_n8n_webhook(token, path="assistant", payload_json="{}"):
+    _gr_check(token)
+    import gradio as gr
+    try:
+        result = n8n_webhook(path or "assistant",
+                             json.loads(payload_json or "{}"))
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+    return json.dumps(result, ensure_ascii=False)
+
+
+def gr_n8n_status(token):
+    _gr_check(token)
+    return json.dumps(ensure_n8n(), ensure_ascii=False)
+
+
+
 def build_demo():
     import gradio as gr
     with gr.Blocks(title="مساعدي الشخصي — جهاز الكلود") as demo:
@@ -1201,6 +1507,22 @@ def build_demo():
                 inputs=[token, bt_url, bt_steps, bt_approved, bt_email,
                         bt_login, bt_browser, bt_hint],
                 outputs=[bt_out], api_name="browser_task")
+        with gr.Tab("أتمتة n8n"):
+            wf_name = gr.Textbox(value="assistant", label="اسم سير العمل / مسار Webhook")
+            wf_payload = gr.Textbox(value="{}", label="البيانات JSON")
+            wf_out = gr.Textbox(label="النتيجة JSON", lines=10)
+            gr.Button("شغّل سير العمل المدمج").click(
+                gr_workflow_run, inputs=[token, wf_name, wf_payload],
+                outputs=[wf_out], api_name="workflow_run")
+            gr.Button("نادي Webhook n8n الداخلي").click(
+                gr_n8n_webhook, inputs=[token, wf_name, wf_payload],
+                outputs=[wf_out], api_name="n8n_webhook")
+            gr.Button("حالة الأتمتة").click(
+                gr_workflow_list, inputs=[token], outputs=[wf_out],
+                api_name="workflow_list")
+            gr.Button("حالة n8n الحقيقي").click(
+                gr_n8n_status, inputs=[token], outputs=[wf_out],
+                api_name="n8n_status")
     return demo
 
 
@@ -1214,6 +1536,7 @@ except Exception:
 if __name__ == "__main__":
     import threading
     threading.Thread(target=_warm_browsers, daemon=True).start()
+    ensure_n8n()  # n8n الداخلي الاختياري يجهّز في الخلفية لو مفعّل
     if os.environ.get("WORKER_MODE") == "fastapi":
         import uvicorn
         uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
