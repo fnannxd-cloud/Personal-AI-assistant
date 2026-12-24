@@ -469,7 +469,65 @@ async function liveCurrencyRows(n){
  return {rows,date,source:'open.er-api.com (أسعار صرف لحظية مقابل الجنيه المصري)'};
 }
 function isLiveOffice(q){return /سعر|اسعار|أسعار|عملات|دولار|دهب|ذهب|اخبار|أخبار|طقس|بورصه|بورصة/.test(normQ(q));}
-async function officeContent(q,topic){
+/* ---------- تفكيك طلب الأوفيس المركّب: موضوع + محتوى + تنسيق ---------- */
+const OFFICE_COLORS={'اخضر فسفوري':'39FF14','فسفوري':'39FF14','اسود':'000000','احمر':'FF0000',
+ 'اخضر':'008000','ازرق':'0000FF','اصفر':'D9A400','ابيض':'FFFFFF','بني':'8B4513','برتقالي':'FF7A00',
+ 'بنفسجي':'7B2CBF','موف':'7B2CBF','وردي':'FF5CA8','بينك':'FF5CA8','رمادي':'666666','ذهبي':'B45309',
+ 'دهبي':'B45309','فضي':'9AA0A6','سماوي':'00A8E8','كحلي':'12355B','زيتي':'6B7C2E','تركوازي':'00B8A9','عنابي':'7B1E3B'};
+function colorAfter(n,anchor){
+ const names=Object.keys(OFFICE_COLORS).sort((a,b)=>b.length-a.length);
+ for(const m of n.matchAll(anchor)){
+  const tail=n.slice(m.index+m[0].length,m.index+m[0].length+42);
+  let best=null,bestAt=1e9,bestName=''; /* أقرب لون بعد الكلمة المفتاحية، والأطول عند التعادل */
+  for(const name of names){
+   const mm=tail.match(new RegExp('(?:^|\\s)(?:بال|ب|ال)?('+name.replace(/ /g,'\\s+(?:ال)?')+')(?:\\s|$)'));
+   if(mm&&(mm.index<bestAt||(mm.index===bestAt&&name.length>(bestName||'').length)))
+    {bestAt=mm.index;best=OFFICE_COLORS[name];bestName=name;}}
+  if(best)return best;}
+ return '';}
+function cleanTopic(t){
+ t=normQ(t||'')
+  .replace(/\s+(?:واكتبه|اكتبه|وحط|حطلي|حط)(?:\s|$).*$/,' ')
+  .replace(/(?:^|\s)(من المستشار|في ملف|ملف ورد|ملف وورد|منظم|اكتبهولي|اكبهولي|هاتلي|اعملي|اعمل|جهزلي|جهز|جدول)(?=\s|$)/g,' ')
+  .replace(/^(النجم|اللاعب|الفنان|الكابتن)\s+/,'')
+  .replace(/\s+/g,' ').trim();
+ return t.split(' ').filter(Boolean).slice(0,6).join(' ')||'موضوع جديد';}
+function parseOfficeRequest(q){
+ const n=normQ(q);
+ const framed=/اطار|برواز/.test(n);
+ const wantPdf=/\bpdf\b|بي دي اف/.test(n);
+ const task=/ملخص|تلخيص|لخص/.test(n)?'summary':'content';
+ let m=n.match(/(?:ملخص|تلخيص)\s+(?:عن\s+)?(.+?)(?=\s+من المستشار|\s+وبعد|\s+في ملف|\s+بايطار|\s+باطار|\s+ببرواز|$)/)
+  ||n.match(/عن\s+(.+?)(?=\s+بايطار|\s+باطار|\s+ببرواز|\s+ويكون|\s+والعناوين|\s+في ملف|$)/)
+  ||n.match(/(?:فيه|فيها)\s+(.+?)(?=\s+بايطار|\s+باطار|\s+ويكون|$)/);
+ let topic;
+ if(m)topic=cleanTopic(m[1]);
+ else{ /* شيل جمل التنسيق والأوفيس وسيب الموضوع بس */
+  let head=n.split(/\s+(?:بايطار|باطار|ببرواز|ويكون لون|والعناوين|والكلام)(?:\s|$)/)[0]
+   .replace(/(?:^|\s)(اعملي|اعمل|جهزلي|جهز|اكتبلي|اكتب|هاتلي|سوي)(?=\s|$)/g,' ')
+   .replace(/(?:^|\s)(ملف|وورد|ورد|اكسيل|اكسل|بوربوينت|باوربوينت|شيت|جدول|عرض تقديمي|منظم|من المستشار)(?=\s|$)/g,' ')
+   .replace(/^\s*(عن|ل)\s+/,'');
+  topic=cleanTopic(head);}
+ const format={framed,
+  frameColor:colorAfter(n,/(?:لون\s+)?الاطار|اطار|برواز/g),
+  headingColor:colorAfter(n,/العناوين(?:\s+الاساسيه)?|عنوان رئيسي/g),
+  bodyColor:colorAfter(n,/الكلام العادي|الكلام|النص الاساسي|النص|المحتوى|الفقرات/g)};
+ const title=(task==='summary'?'ملخص ':'')+topic;
+ return {topic,task,framed,wantPdf,format,title};}
+function sanitizeOfficeTitle(t,fallback){
+ t=String(t||'').trim();
+ if(!t||t.length>70||/ملف ورد|ملف وورد|اطار|المستشار|اكتبه|هاتلي|العناوين|الفسفوري|بايطار/.test(normQ(t)))
+  return fallback;
+ return t;}
+async function fetchSearchText(topic){
+ const cloud=await cloudCall('search',{query:topic});
+ if(cloud&&cloud.text)return cloud.text;
+ try{const r=await fetchT('https://api.duckduckgo.com/?q='+encodeURIComponent(topic)+'&format=json&no_html=1',{},12000);
+  const j=await r.json();const parts=[];
+  if(j.AbstractText)parts.push(j.AbstractText);
+  (j.RelatedTopics||[]).filter(x=>x.Text).slice(0,5).forEach(x=>parts.push(x.Text));
+  return parts.join('\n');}catch(e){return '';}}
+async function officeContent(q,topic,spec){
  /* returns {title,paras:[str|{h}],table,source} with REAL content */
  if(/عملات|دولار|جنيه/.test(normQ(q))){
   const n=(q.match(/(\d+)\s*عمل/)||[])[1]*1||10;
@@ -482,19 +540,34 @@ async function officeContent(q,topic){
     source:'المصدر: '+source+' — تاريخ التحديث: '+date};
   }catch(e){/* fall through to advisor/search */}
  }
+ spec=spec||parseOfficeRequest(q);
+ const fallbackTitle=spec.title||topic;
+ /* ملخص من المستشار أو بيانات لحظية: بحث الأول، وبعدين المستشار يكتب */
+ let searchText='';
+ if(spec.task==='summary'||isLiveOffice(q)||/من المستشار/.test(normQ(q)))
+  searchText=await fetchSearchText(topic);
  if(advisorConnected()){
-  let live='';
-  if(isLiveOffice(q)){const s=await cloudCall('search',{query:topic});
-   if(s&&s.text)live='\nنتائج بحث لحظية استخدمها كمصدر للأرقام والحقائق:\n'+s.text.slice(0,4000);}
-  const t=await advisorText('اكتب محتوى ملف احترافي عن: '+topic+live+
-   '\nرجّع JSON فقط بالشكل: {"title":"...","sections":[{"h":"عنوان قسم","paras":["فقرة","فقرة"]}],"table":[["عمود","عمود"],["قيمة","قيمة"]],"source":"المصدر والتاريخ لو بيانات لحظية"}'+
-   '\nمن 4 لـ6 أقسام، فقرات حقيقية غنية، وجدول مفيد لو الموضوع يناسبه جدول. ممنوع قالب عام أو كلام إنشائي فاضي.');
+  const live=searchText?'\nنتائج بحث استخدمها كمصدر للحقائق والأخبار الحديثة:\n'+searchText.slice(0,4000):'';
+  const ask=spec.task==='summary'
+   ?'إنت المستشار. اكتب ملخصًا حقيقيًا منظمًا عن: '+topic+' — نبذة، أهم المحطات والإنجازات، الأسلوب والشخصية، وأحدث المستجدات لو البحث جاب جديد.'
+   :'اكتب محتوى ملف احترافي عن: '+topic;
+  const t=await advisorText(ask+live+
+   '\nرجّع JSON فقط بالشكل: {"title":"عنوان قصير","sections":[{"h":"عنوان قسم","paras":["فقرة","فقرة"]}],"table":[["عمود","عمود"],["قيمة","قيمة"]],"source":"المصدر والتاريخ لو بيانات لحظية"}'+
+   '\nمن 4 لـ6 أقسام، فقرات حقيقية غنية عن الموضوع نفسه، وجدول مفيد لو يناسبه جدول. ممنوع قالب عام، وممنوع تكرار كلام الطلب أو تعليمات التنسيق جوه المحتوى.');
   if(t){const m=t.match(/\{[\s\S]*\}/);if(m){try{const j=JSON.parse(m[0]);
    if(j.sections&&j.sections.length){const paras=[];
-    j.sections.forEach(s=>{paras.push({h:s.h});(s.paras||[]).forEach(p=>paras.push(p));});
-    return {title:j.title||topic,paras,table:j.table||null,source:j.source||''};}}catch(e){}}}
+    j.sections.forEach(s=>{paras.push({h:s.h});
+     (s.paras||[]).filter(p=>!/ملف ورد|بايطار|الفسفوري|من المستشار/.test(normQ(p)))
+      .forEach(p=>paras.push(p));});
+    if(paras.some(p=>typeof p==='string'))
+     return {title:sanitizeOfficeTitle(j.title,fallbackTitle),paras,table:j.table||null,source:j.source||''};}}catch(e){}}}
  }
- return {title:topic,paras:[{h:'مقدمة'},topic+' موضوع يستاهل فهمًا منظمًا وتطبيقًا عمليًا، وفي هذا الملف نعرض أهم جوانبه بشكل مرتب وواضح.',
+ if(searchText){ /* المستشار ما ردش: الملخص من نتائج البحث نفسها */
+  const lines=searchText.split(/\n+/).map(s=>s.trim()).filter(s=>s.length>25).slice(0,8);
+  if(lines.length)return {title:fallbackTitle,
+   paras:[{h:'نبذة'},lines[0],{h:'أهم المعلومات'}].concat(lines.slice(1).map(l=>'• '+l)),
+   table:null,source:'المصدر: نتائج بحث عن '+topic};}
+ return {title:fallbackTitle,paras:[{h:'مقدمة'},topic+' موضوع يستاهل فهمًا منظمًا وتطبيقًا عمليًا، وفي هذا الملف نعرض أهم جوانبه بشكل مرتب وواضح.',
   {h:'أهم النقاط'},'• ابدأ بالأساسيات وافهم الصورة الكاملة قبل التفاصيل.','• طبّق خطوة خطوة وراجع النتيجة أولًا بأول.','• وثّق ما تتعلمه وعدّل خطتك حسب النتائج.',
   {h:'خطة عملية'},'قسّم الهدف إلى خطوات صغيرة قابلة للتنفيذ اليومي، وتابع تقدمك أسبوعيًا.',
   {h:'خاتمة'},'الاستمرارية والمراجعة هما سر الإتقان في '+topic+'.'],
@@ -502,31 +575,32 @@ async function officeContent(q,topic){
 }
 async function makeDocx(title,paras,table,framed,opts){
  opts=opts||{};const zip=new JSZip();
+ const HC=opts.headingColor||'0B6E5D',BC=opts.bodyColor||'',FC=opts.frameColor||'B45309';
  const P=(txt,o)=>{o=o||{};return '<w:p><w:pPr><w:bidi/>'+(o.style?'<w:pStyle w:val="'+o.style+'"/>':'')+
   '<w:jc w:val="'+(o.align||'right')+'"/><w:spacing w:after="160" w:line="360" w:lineRule="auto"/></w:pPr>'+
   '<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:cs="Calibri"/>'+(o.bold?'<w:b/><w:bCs/>':'')+
   '<w:sz w:val="'+(o.sz||28)+'"/><w:szCs w:val="'+(o.sz||28)+'"/>'+(o.color?'<w:color w:val="'+o.color+'"/>':'')+
   '</w:rPr><w:t xml:space="preserve">'+xmlEsc(txt)+'</w:t></w:r></w:p>';};
- let inner=P(title,{align:'center',bold:true,sz:40,color:'0B6E5D'});
- if(opts.toc&&paras.some(p=>p&&p.h)){inner+=P('فهرس المحتويات',{bold:true,sz:30,color:'0B6E5D'});
+ let inner=title?P(title,{align:'center',bold:true,sz:40,color:HC}):'';
+ if(opts.toc&&paras.some(p=>p&&p.h)){inner+=P('فهرس المحتويات',{bold:true,sz:30,color:HC});
   inner+='<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'+
    paras.filter(p=>p&&p.h).map(p=>'<w:r><w:rPr><w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">'+xmlEsc(p.h)+'   </w:t></w:r>').join('')+
    '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';}
- paras.forEach(p=>{inner+=(p&&p.h)?P(p.h,{style:'Heading1',bold:true,sz:32,color:'0B6E5D'}):P(String(p));});
+ paras.forEach(p=>{inner+=(p&&p.h)?P(p.h,{style:'Heading1',bold:true,sz:32,color:HC}):P(String(p),{color:BC});});
  if(table&&table.length){
   inner+='<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>'+
-   ['top','left','bottom','right','insideH','insideV'].map(x=>'<w:'+x+' w:val="single" w:sz="8" w:color="0B6E5D"/>').join('')+'</w:tblBorders></w:tblPr>';
+   ['top','left','bottom','right','insideH','insideV'].map(x=>'<w:'+x+' w:val="single" w:sz="8" w:color="'+HC+'"/>').join('')+'</w:tblBorders></w:tblPr>';
   table.forEach((row,ri)=>{inner+='<w:tr>'+(ri===0?'<w:trPr><w:tblHeader/></w:trPr>':'');
-   row.forEach(c=>{inner+='<w:tc><w:tcPr>'+(ri===0?'<w:shd w:fill="0B6E5D"/>':(table.indexOf(row)%2?'':'<w:shd w:fill="E6F2EE"/>'))+'</w:tcPr>'+
-    P(String(c),{align:'center',bold:ri===0,sz:26,color:ri===0?'FFFFFF':''})+'</w:tc>';});
+   row.forEach(c=>{inner+='<w:tc><w:tcPr>'+(ri===0?'<w:shd w:fill="'+HC+'"/>':(table.indexOf(row)%2?'':'<w:shd w:fill="E6F2EE"/>'))+'</w:tcPr>'+
+    P(String(c),{align:'center',bold:ri===0,sz:26,color:ri===0?'FFFFFF':BC})+'</w:tc>';});
    inner+='</w:tr>';});
   inner+='</w:tbl>';}
  if(opts.source)inner+=P(opts.source,{sz:22,color:'666666'});
  /* two-layer frame: page border + visible double-border table (WordPad-safe) */
  let body=inner;
- if(framed)body='<w:tbl><w:tblPr><w:tblBorders>'+['top','left','bottom','right'].map(x=>'<w:'+x+' w:val="double" w:sz="18" w:color="B45309"/>').join('')+
+ if(framed)body='<w:tbl><w:tblPr><w:tblBorders>'+['top','left','bottom','right'].map(x=>'<w:'+x+' w:val="double" w:sz="18" w:color="'+FC+'"/>').join('')+
   '</w:tblBorders></w:tblPr><w:tr><w:tc>'+inner+'</w:tc></w:tr></w:tbl>';
- const border=framed?'<w:pgBorders><w:top w:val="double" w:sz="18" w:color="B45309"/><w:left w:val="double" w:sz="18" w:color="B45309"/><w:bottom w:val="double" w:sz="18" w:color="B45309"/><w:right w:val="double" w:sz="18" w:color="B45309"/></w:pgBorders>':'';
+ const border=framed?'<w:pgBorders><w:top w:val="double" w:sz="18" w:color="'+FC+'"/><w:left w:val="double" w:sz="18" w:color="'+FC+'"/><w:bottom w:val="double" w:sz="18" w:color="'+FC+'"/><w:right w:val="double" w:sz="18" w:color="'+FC+'"/></w:pgBorders>':'';
  const sect='<w:sectPr>'+border+'<w:headerReference w:type="default" r:id="rIdH"/><w:footerReference w:type="default" r:id="rIdF"/>'+
   '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr>';
  const doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'+body+sect+'</w:body></w:document>';
@@ -534,8 +608,8 @@ async function makeDocx(title,paras,table,framed,opts){
  const ftr='<?xml version="1.0"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:bidi/><w:jc w:val="center"/></w:pPr>'+
   (opts.literal?'':'<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>صفحة </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>')+'</w:p></w:ftr>';
  const styles='<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
-  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:cs="Calibri"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>'+
-  '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:bidi/><w:outlineLvl w:val="0"/><w:spacing w:before="360" w:after="160"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="0B6E5D"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style></w:styles>';
+  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:cs="Calibri"/>'+(BC?'<w:color w:val="'+BC+'"/>':'')+'<w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>'+
+  '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:bidi/><w:outlineLvl w:val="0"/><w:spacing w:before="360" w:after="160"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="'+HC+'"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style></w:styles>';
  zip.file('[Content_Types].xml','<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+
   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+
   '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'+
@@ -615,28 +689,32 @@ async function makePptx(title,bullets,table){
  se.addNotes('اختم بملخص سريع وافتح باب الأسئلة.');
  return pptx.write({outputType:'blob'});
 }
-function topicOf(q){q=q.replace(/^(اعملي|اعملى|اعمل|جهزلي|جهز)\s+(ملف\s+|شيت\s+|عرض\s+)?(وورد|ورد|اكسيل|اكسل|بوربوينت|باوربوينت|تقديمي)?\s*/,'');let m=q.match(/عن\s+"?([^"]+)"?$/)||q.match(/عن\s+(.+)/)||q.match(/لـ\s*(.+)/)||q.match(/فيه\s+(.+)/);
- let t=(m?m[1]:q).replace(/وحط.*|مع إطار.*|بإطار.*|وحطلي.*|حطلي إطار.*/g,'');
- t=t.replace(/^(اعملي|اعملى|اعمل|سوي|سوّي|جهزلي|جهز|حضرلي|حضر|انشئ|اكتبلي|اكتب)\s+/,'')
-    .replace(/^(ملف\s+)?(وورد|ورد|اكسيل|اكسل|بوربوينت|باوربوينت|شيت|جدول|عرض تقديمي|pdf)\s*/i,'').replace(/^ل(?=[\u0600-\u06FF])/, '').trim();
- return t||'موضوع جديد';}
-function pdfTwin(title,content){
- /* Real PDF when cloud device connected (worker /office-pdf), else print-ready */
- let inner='<h1 style="text-align:center;color:#0B6E5D">'+esc(title)+'</h1>';
- (content&&content.paras||[]).forEach(p=>{inner+=(p&&p.h)?'<h2 style="color:#0B6E5D">'+esc(p.h)+'</h2>':'<p style="line-height:1.9">'+esc(String(p))+'</p>';});
+function topicOf(q){return parseOfficeRequest(q).topic;}
+function pdfTwin(title,content,spec){
+ /* PDF بس لما يتطلب صراحة، وبنفس ألوان وإطار الطلب */
+ const f=(spec&&spec.format)||{};
+ const HC='#'+(f.headingColor||'0B6E5D'),BC=f.bodyColor?'#'+f.bodyColor:'#222',FC='#'+(f.frameColor||'B45309');
+ let inner='<h1 style="text-align:center;color:'+HC+'">'+esc(title)+'</h1>';
+ (content&&content.paras||[]).forEach(p=>{inner+=(p&&p.h)?'<h2 style="color:'+HC+'">'+esc(p.h)+'</h2>':'<p style="line-height:1.9;color:'+BC+'">'+esc(String(p))+'</p>';});
  if(content&&content.table)inner+='<table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse;text-align:center">'+
-  content.table.map((r,ri)=>'<tr>'+r.map(c=>'<td style="'+(ri===0?'background:#0B6E5D;color:#fff;font-weight:bold':'')+'">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</table>';
+  content.table.map((r,ri)=>'<tr>'+r.map(c=>'<td style="'+(ri===0?'background:'+HC+';color:#fff;font-weight:bold':'color:'+BC)+'">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</table>';
  if(content&&content.source)inner+='<p style="color:#666;font-size:13px">'+esc(content.source)+'</p>';
- const html='<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+esc(title)+'</title></head><body style="font-family:sans-serif;padding:40px"><div style="border:6px double #B45309;padding:32px;min-height:85vh">'+inner+'</div><script>window.onload=()=>window.print()<\/script></body></html>';
+ const frame=(spec&&spec.framed)?'border:6px double '+FC+';':'';
+ const html='<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+esc(title)+'</title></head><body style="font-family:sans-serif;padding:40px"><div style="'+frame+'padding:32px;min-height:85vh">'+inner+'</div><script>window.onload=()=>window.print()<\/script></body></html>';
  return downloadCard(title+'.html',new Blob([html],{type:'text/html'}),'افتح واحفظ PDF');
 }
 async function office(q,pair,hint){
- const framed=/اطار|برواز/.test(normQ(q))||hint==='table';
+ const spec=parseOfficeRequest(q);
+ const framed=spec.framed||hint==='table';
  const quoted=q.match(/"([^"]+)"/);
  const literal=quoted&&/(اكتب|حط|سجل|انسخ)/.test(normQ(q));
- const topic=topicOf(q);
+ const topic=spec.topic;
  const live=isLiveOffice(q);
- const steps=live?['بيجيب البيانات اللحظية من النت','بيتحقق من المصدر والتاريخ','بينسّق الملف']:['بيكتب المحتوى','بينسّق الملف'];
+ const steps=spec.task==='summary'
+  ?['بيبحث عن '+topic,'المستشار بيكتب الملخص','بينسّق الملف بالألوان والإطار اللي طلبتها']
+  :live?['بيجيب البيانات اللحظية من النت','بيتحقق من المصدر والتاريخ','بينسّق الملف']
+  :['بيكتب المحتوى','بينسّق الملف'];
+ const fmt=Object.assign({},spec.format,{framed});
  if(hint==='excel'||/اكسيل|xlsx|شيت/.test(normQ(q))){
   return taskReply('بيجهّز شيت الإكسيل',steps,async()=>{
    let rows;
@@ -648,29 +726,32 @@ async function office(q,pair,hint){
     rows=[['البند','المبلغ','النسبة من الإجمالي'],['سكن',0,''],['أكل وشرب',0,''],['مواصلات',0,''],['فواتير',0,''],['ترفيه',0,''],['أخرى',0,'']];
     for(let i=1;i<rows.length;i++)rows[i][2]='=IF($B$8=0,0,B'+(i+1)+'/$B$8)';
     rows.push(['الإجمالي','=SUM(B2:B7)','=SUM(C2:C7)']);}
-   else{const c=await officeContent(q,topic);
+   else{const c=await officeContent(q,topic,spec);
     rows=(c.table&&c.table.length>1)?c.table:[['البند','القيمة'],[topic,0]];
     rows=rows.map((r,i)=>i?r.map(v=>isNaN(+String(v).replace(/[^\d.]/g,''))||String(v).trim()===''?v:+String(v).replace(/[^\d.]/g,'')):r);}
    return {text:'شيت الإكسيل «'+topic+'» جاهز يا صاحبي: جدول بفلاتر، معادلات شغالة، وورقة ملخص.',node:downloadCard(topic+'.xlsx',await makeXlsx(topic,rows))};},pair);}
  if(hint==='ppt'||/بوربوينت|باوربوينت|pptx|عرض تقديمي/.test(normQ(q))){
   return taskReply('بيجهّز العرض التقديمي',steps,async()=>{
-   const c=await officeContent(q,topic);
+   const c=await officeContent(q,topic,spec);
    const blob=await makePptx(c.title,c.paras,c.table);
    return {text:'العرض «'+c.title+'» جاهز يا صاحبي: ثيم موحد، أجندة، جدول ورسم بياني وملاحظات متحدث.',node:downloadCard(topic+'.pptx',blob)};},pair);}
  if(hint==='table'||/جدول/.test(normQ(q))){
   return taskReply('بيجهّز الجدول في ملف مؤطّر',steps,async()=>{
-   const c=await officeContent(q,topic);
-   const blob=await makeDocx(c.title,c.paras,c.table,true,{toc:true,source:c.source});
-   const wrap=document.createElement('div');wrap.append(downloadCard(c.title+'.docx',blob),pdfTwin(c.title,c));
-   return {text:'الجدول جاهز في ملف ورد مؤطّر يا صاحبي'+(c.source?' ببيانات لحظية ومصدرها مكتوب في الملف':'')+'، ومعاه نسخة PDF بنفس الشكل.',node:wrap};},pair);}
+   const c=await officeContent(q,topic,spec);
+   const blob=await makeDocx(c.title,c.paras,c.table,true,Object.assign({toc:true,source:c.source},fmt));
+   const wrap=document.createElement('div');wrap.append(downloadCard(c.title+'.docx',blob));
+   if(spec.wantPdf)wrap.append(pdfTwin(c.title,c,spec));
+   return {text:'الجدول جاهز في ملف ورد مؤطّر يا صاحبي'+(c.source?' ببيانات لحظية ومصدرها مكتوب في الملف':'')+(spec.wantPdf?'، ومعاه نسخة PDF بنفس الشكل':'')+'.',node:wrap};},pair);}
  return taskReply('بيجهّز ملف الوورد',steps,async()=>{
-  if(literal){const blob=await makeDocx('',[quoted[1]],null,framed,{literal:true});
+  if(literal){const blob=await makeDocx('',[quoted[1]],null,framed,Object.assign({literal:true},fmt));
    return {text:'الملف جاهز يا صاحبي، فيه الجملة اللي طلبتها بالظبط من غير زيادات.',node:downloadCard(quoted[1].slice(0,40)+'.docx',blob)};}
-  const c=await officeContent(q,topic);
-  const blob=await makeDocx(c.title,c.paras,c.table,framed,{toc:true,source:c.source});
+  const c=await officeContent(q,topic,spec);
+  const onlyPdf=hint==='pdf'&&!/وورد|ورد/.test(normQ(q));
+  if(onlyPdf)return {text:'ملف الـ PDF «'+c.title+'» جاهز يا صاحبي، افتحه واحفظه PDF.',node:pdfTwin(c.title,c,spec)};
+  const blob=await makeDocx(c.title,c.paras,c.table,framed,Object.assign({toc:true,source:c.source},fmt));
   const wrap=document.createElement('div');wrap.append(downloadCard(c.title+'.docx',blob));
-  if(framed||live)wrap.append(pdfTwin(c.title,c));
-  return {text:'ملف الوورد «'+c.title+'» جاهز يا صاحبي'+(c.source?' — بيانات لحظية والمصدر والتاريخ مكتوبين في آخر الملف':'')+(framed?' بالإطار اللي طلبته':'')+'.',node:wrap};},pair);
+  if(spec.wantPdf)wrap.append(pdfTwin(c.title,c,spec));
+  return {text:'ملف الوورد «'+c.title+'» جاهز يا صاحبي'+(spec.task==='summary'?'، الملخص من المستشار وببحث عنه الأول':'')+(c.source?' — المصدر والتاريخ مكتوبين في آخر الملف':'')+(framed?'، وبالإطار والألوان اللي طلبتها':'')+'.',node:wrap};},pair);
 }
 /* ---------- Files & images ---------- */
 async function sha256(buf){const h=await crypto.subtle.digest('SHA-256',buf);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');}
