@@ -551,13 +551,98 @@ function mcpRememberLocal(rec){
   cloudCall('saveMcpConnector',{connector:rec});}
 function mcpKeyFrom(q){
  const n=normQ(q);
- if(/كانفا|canva/.test(n))return 'canva';
+ for(const a in (typeof MCP_ALIASES!=='undefined'?MCP_ALIASES:{}))if(n.includes(a))return MCP_ALIASES[a];
+ const cat=(typeof MCP_CATALOG!=='undefined'?MCP_CATALOG:[]).find(c=>n.includes(c.key)||n.includes(normQ(c.name)));
+ if(cat)return cat.key;
  const hit=mcpLocalList().find(c=>n.includes(normQ(c.key))||n.includes(normQ(c.name||'')));
  if(hit)return hit.key;
  const m=n.match(/موصل\s+([a-z0-9\-]+)/i);
  return m?m[1].toLowerCase():'';}
+
+/* كتالوج موصلات MCP الرسمية مزروع: الربط OAuth بموافقة المستخدم لكل
+   واحد لوحده، والحالة من جهاز الكلود. Shopify بلا رابط عام ثابت. */
+const MCP_CATALOG=[
+ ['gmail','Gmail','Google Workspace','https://gmailmcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['google-drive','Google Drive','Google Workspace','https://drivemcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['google-docs','Google Docs','Google Workspace','https://docsmcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['google-sheets','Google Sheets','Google Workspace','https://sheetsmcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['google-slides','Google Slides','Google Workspace','https://slidesmcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['google-calendar','Google Calendar','Google Workspace','https://calendarmcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['google-chat','Google Chat','Google Workspace','https://chatmcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['google-tasks','Google Tasks','Google Workspace','https://tasksmcp.googleapis.com/mcp/v1','مشروع Google Cloud + OAuth client خاص'],
+ ['canva','Canva','تصميم','https://mcp.canva.com/mcp','OAuth؛ بعض الأدوات Pro'],
+ ['figma','Figma','تصميم','https://mcp.figma.com/mcp','OAuth؛ قد يقتصر على عملاء معتمدين'],
+ ['notion','Notion','شغل','https://mcp.notion.com/mcp','OAuth'],
+ ['slack','Slack','شغل','https://mcp.slack.com/mcp','OAuth وموافقة مساحة العمل'],
+ ['zoom','Zoom','شغل','https://mcp.zoom.us/','OAuth؛ غالبًا مدفوع'],
+ ['asana','Asana','شغل','https://mcp.asana.com/v2/mcp','OAuth'],
+ ['monday','monday.com','شغل','https://mcp.monday.com/mcp','OAuth أو token'],
+ ['clickup','ClickUp','شغل','https://mcp.clickup.com/mcp','OAuth؛ حدود مجانية'],
+ ['linear','Linear','شغل','https://mcp.linear.app/mcp','OAuth'],
+ ['atlassian','Atlassian','شغل','https://mcp.atlassian.com/v2/mcp','OAuth وموافقة المؤسسة'],
+ ['github','GitHub','برمجة','https://api.githubcopilot.com/mcp/','OAuth أو PAT'],
+ ['gitlab','GitLab','برمجة','https://gitlab.com/api/v4/mcp','OAuth'],
+ ['sentry','Sentry','برمجة','https://mcp.sentry.dev/mcp','OAuth'],
+ ['vercel','Vercel','برمجة','https://mcp.vercel.com','OAuth'],
+ ['cloudflare','Cloudflare','برمجة','https://mcp.cloudflare.com/mcp','OAuth'],
+ ['huggingface','Hugging Face','برمجة','https://huggingface.co/mcp','حساب للعمليات الخاصة'],
+ ['supabase','Supabase','بيانات','https://mcp.supabase.com/mcp','OAuth'],
+ ['neon','Neon','بيانات','https://mcp.neon.tech/mcp','OAuth'],
+ ['airtable','Airtable','بيانات','https://mcp.airtable.com/mcp','OAuth أو token'],
+ ['box','Box','بيانات','https://mcp.box.com','OAuth؛ غالبًا Business+'],
+ ['hubspot','HubSpot','مبيعات','https://mcp.hubspot.com','OAuth'],
+ ['salesforce','Salesforce','مبيعات','https://api.salesforce.com/platform/mcp/v1','OAuth وإعداد مؤسسة'],
+ ['intercom','Intercom','مبيعات','https://mcp.intercom.com/mcp','OAuth أو token'],
+ ['stripe','Stripe','دفع','https://mcp.stripe.com','OAuth؛ موافقة قبل أي عملية مالية'],
+ ['paypal','PayPal','دفع','https://mcp.paypal.com/mcp','OAuth؛ موافقة قبل أي عملية مالية'],
+ ['shopify','Shopify','دفع','','لا رابط عام ثابت؛ تثبيت من دليل التطبيقات'],
+ ['square','Square','دفع','https://mcp.squareup.com/mcp','OAuth؛ موافقة قبل أي عملية مالية'],
+ ['zapier','Zapier','أتمتة','https://mcp.zapier.com/api/v1/connect','OAuth أو token؛ حدود مجانية']]
+ .map(a=>({key:a[0],name:a[1],category:a[2],endpoint:a[3],note:a[4]}));
+const MCP_ALIASES={كانفا:'canva',نوشن:'notion',جيميل:'gmail',درايف:'google-drive',تقويم:'google-calendar',جيت:'github',فيجما:'figma',سلاك:'slack',زوم:'zoom'};
+/* حماية معلومات قوية: تصنيف + تنقية قبل أي مستشار خارجي.
+   المفتوح/غير الموثوق ومن غير API: عام غير شخصي فقط وبعد التنقية،
+   وهو معطّل افتراضيًا. الشخصي Gemini/المحلي، والأسرار لا تخرج أبدًا. */
+function classifySensitivity(t){t=String(t||'');
+ if(/(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|bearer\s+[A-Za-z0-9._-]{12,}|sk-[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,}|كلمة السر|الباسورد|password\s*[:=]|رمز التحقق|رقم البطاقة|iban)/i.test(t))return 'secret';
+ if(/[\w.+-]+@[\w-]+\.[\w.]+|(?:\+?20|0)?1[0125]\d{8}|\b\d{14}\b|عنواني|رقم تليفوني|حسابي البنكي|مرتبي|بياناتي|صورتي الشخصية|عقدي|فاتورتي/.test(t))return 'personal';
+ return 'public';}
+function sanitizeForAdvisor(t){return String(t||'')
+ .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,'[إيميل محذوف]')
+ .replace(/(?:\+?20|0)?1[0125]\d{8}/g,'[رقم محذوف]')
+ .replace(/\b\d{14}\b/g,'[رقم قومي محذوف]')
+ .replace(/\b(?:\d[ -]?){13,19}\b/g,'[رقم بطاقة محذوف]')
+ .replace(/(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|كلمة السر|الباسورد)\s*[:=]\s*\S+/gi,'$1: [سر محذوف]')
+ .replace(/bearer\s+[A-Za-z0-9._-]+/gi,'Bearer [توكن محذوف]')
+ .replace(/sk-[A-Za-z0-9]{16,}/g,'[مفتاح محذوف]')
+ .replace(/AIza[A-Za-z0-9_-]{20,}/g,'[مفتاح محذوف]');}
+function auditPrivacy(level,advisor,action){const log=store.get('privacyAudit',[]);
+ log.push({at:new Date().toISOString(),level,advisor,action});
+ store.set('privacyAudit',log.slice(-200));}
+const ADVISORS_CATALOG=[
+ ['Gemini',true,'موثوق للشخصي بعد التنقية'],['Groq',true,'مجاني بحدود'],
+ ['Cerebras',true,'مجاني بحدود'],['OpenRouter',true,'موديلات :free'],
+ ['Mistral',true,'مجاني/تجريبي بحدود'],['Cohere',true,'تجريبي بحدود'],
+ ['Together',true,'موديل Free فقط'],['SambaNova',true,'مجاني بحدود'],
+ ['NVIDIA',true,'حدود مجانية'],['GitHubModels',true,'مجاني بحدود'],
+ ['HuggingFace',true,'مجاني بحدود'],['DeepSeek',false,'مدفوع — معطّل افتراضيًا'],
+ ['Cloudflare',true,'مجاني بحدود']];
+function advisorsReply(q,pair){const n=normQ(q);
+ if(!/المستشارين|النماذج المجانيه|النماذج المجانية|13 نموذج|١٣ نموذج|عقول مجانيه/.test(n))return null;
+ return reply('🧠 المستشارين الـ13 يا صاحبي:\n'+ADVISORS_CATALOG.map(a=>
+  (a[1]?'✅ ':'⛔ ')+a[0]+' — '+a[2]).join('\n')+
+  '\nالمجاني بس شغال افتراضيًا مع تدوير كوتا، وDeepSeek المدفوع معطّل إلا لو فعّلت ALLOW_PAID_ADVISORS=1 في السيرفر.'+
+  '\n🛡️ الحماية: العام يروح للمجانيين بعد التنقية، الشخصي Gemini/المحلي بس، الأسرار ما بتخرجش أبدًا، والمفتوح من غير API معطّل وللعام غير الشخصي فقط لو فعّلته.'+
+  '\nالمفاتيح مكانها Script Properties في السيرفر، مش الشات.',pair);}
+
 function mcpCommand(q,pair){
  const n=normQ(q);
+ if(/كتالوج الموصلات|كل الموصلات|اربط كل الموصلات|موصلات العالم/.test(n)){
+  const local=mcpLocalList();
+  const lines=MCP_CATALOG.map(c=>{const rec=local.find(x=>x.key===c.key);
+   return '• '+c.name+' ['+c.category+'] — '+(rec&&rec.status==='مربوط'?'مربوط ✅':'مش مربوط')+' — '+c.note;});
+  return reply('🔌 كتالوج موصلات MCP الرسمية ('+MCP_CATALOG.length+') يا صاحبي:\n'+lines.join('\n')+
+   '\n\nالربط OAuth بموافقتك لكل واحد لوحده: قولي «اربط موصل notion» مثلًا. مفيش ربط جماعي من غير موافقة كل خدمة، وShopify بلا رابط عام ثابت.',pair);}
  const pending=store.get('mcpPendingConnect',null);
  if(pending&&(/code=/.test(q)||/^[A-Za-z0-9._\-]{24,}$/.test(q.trim()))){
   if(!workerCfg())return mcpNeedWorker(pair);
@@ -1789,6 +1874,11 @@ function setModelCooldown(model,ms){const map=quotaCooldown(),now=Date.now();
  Object.keys(map).forEach(k=>{if(map[k]<=now)delete map[k];});
  map[model]=now+Math.max(60000,ms||1800000);store.set('quotaCooldown',map);}
 async function advisorText(q){
+ const sensitivity=typeof classifySensitivity!=='undefined'?classifySensitivity(q):'public';
+ if(typeof auditPrivacy!=='undefined')auditPrivacy(sensitivity,'','classified');
+ if(sensitivity==='secret'){if(typeof auditPrivacy!=='undefined')auditPrivacy(sensitivity,'','blocked-external');
+  return 'وقفت يا صاحبي 🛡️ الطلب فيه سر، والأسرار ما بتخرجش لأي نموذج خارجي أبدًا. شيل السر وابعت من غيره.';}
+ q=typeof sanitizeForAdvisor!=='undefined'?sanitizeForAdvisor(q):q;
  const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقه|فيلا|ايجار|تمليك|مدينتي|الرحاب/.test(normQ(q))?(store.get('reData','')||''):''});
  if(cloud&&cloud.text&&!cloud.quota&&!isRawProviderError(cloud.text))return cloud.text;
  if(cloud&&(cloud.quota||isRawProviderError(cloud.text)))
@@ -2109,6 +2199,7 @@ async function process(q,pair,p){
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
  {const ir=interestsReply(q,pair);if(ir)return ir;}
+ {const ar=advisorsReply(q,pair);if(ar)return ar;}
  {const mc=mcpCommand(q,pair);if(mc)return mc;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
  if(/^(تم الربط|خلصت الربط|دخلت خلاص|سجلت دخول|تم تسجيل الدخول)/.test(normQ(q))){const d=markConnectorDone(q,pair);if(d)return d;}

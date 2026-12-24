@@ -63,3 +63,8 @@
   الجهاز بتضيع مع إعادة التشغيل، فالدائم مكانه الأسرار والسحابة.
 - بعض أدوات الخدمات محتاجة خطة مدفوعة أو رصيد ذكاء اصطناعي عندك.
 - كل مستخدم يوافق بحسابه بنفسه؛ مفيش حساب خدمة مشترك.
+
+## كتالوج الموصلات والمستشارين والحماية
+- الكتالوج مزروع في الشات وجهاز الكلود: Google Workspace (Gmail/Drive/Docs/Sheets/Slides/Calendar/Chat/Tasks)، Canva، Figma، Notion، Slack، Zoom، Asana، monday، ClickUp، Linear، Atlassian، GitHub، GitLab، Sentry، Vercel، Cloudflare، Hugging Face، Supabase، Neon، Airtable، Box، HubSpot، Salesforce، Intercom، Stripe، PayPal، Shopify (بلا رابط عام ثابت)، Square، Zapier. قل «كتالوج الموصلات»، والربط OAuth بموافقة المستخدم لكل خدمة لوحدها.
+- المستشارون الـ13: المجاني فقط افتراضيًا مع تدوير كوتا؛ DeepSeek مدفوع ومعطّل إلا بـ `ALLOW_PAID_ADVISORS=1`.
+- حماية المعلومات: تصنيف عام/شخصي/سر، تنقية إيميلات وأرقام ومفاتيح وتوكنات، سجل `PrivacyAudit`، الشخصي Gemini/المحلي فقط، الأسرار لا تخرج أبدًا، والمفتوح المصدر من غير API معطّل وللعام غير الشخصي فقط بعد التنقية لو فعّله المستخدم صراحة.

@@ -1362,16 +1362,42 @@ import urllib.error as _urlerror
 import urllib.parse as _urlparse
 
 MCP_CONNECTORS = {
-    "canva": {
-        "name": "Canva",
-        "endpoint": os.environ.get("CANVA_MCP_URL",
-                                   "https://mcp.canva.com/mcp"),
-        "scopes": ("profile:read design:meta:read design:content:read "
-                   "design:content:write asset:read asset:write "
-                   "folder:read brandkit:read"),
-        "env_access": "CANVA_MCP_ACCESS_TOKEN",
-        "env_refresh": "CANVA_MCP_REFRESH_TOKEN",
-    },
+    "gmail": {"name": "Gmail", "endpoint": os.environ.get("GMAIL_MCP_URL", "https://gmailmcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وتفعيل Gmail MCP API وOAuth client خاص", "env_access": "GMAIL_MCP_ACCESS_TOKEN", "env_refresh": "GMAIL_MCP_REFRESH_TOKEN"},
+    "google-drive": {"name": "Google Drive", "endpoint": os.environ.get("GOOGLE_DRIVE_MCP_URL", "https://drivemcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وتفعيل Drive MCP API وOAuth client خاص", "env_access": "GOOGLE_DRIVE_MCP_ACCESS_TOKEN", "env_refresh": "GOOGLE_DRIVE_MCP_REFRESH_TOKEN"},
+    "google-docs": {"name": "Google Docs", "endpoint": os.environ.get("GOOGLE_DOCS_MCP_URL", "https://docsmcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وOAuth client خاص", "env_access": "GOOGLE_DOCS_MCP_ACCESS_TOKEN", "env_refresh": "GOOGLE_DOCS_MCP_REFRESH_TOKEN"},
+    "google-sheets": {"name": "Google Sheets", "endpoint": os.environ.get("GOOGLE_SHEETS_MCP_URL", "https://sheetsmcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وOAuth client خاص", "env_access": "GOOGLE_SHEETS_MCP_ACCESS_TOKEN", "env_refresh": "GOOGLE_SHEETS_MCP_REFRESH_TOKEN"},
+    "google-slides": {"name": "Google Slides", "endpoint": os.environ.get("GOOGLE_SLIDES_MCP_URL", "https://slidesmcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وOAuth client خاص", "env_access": "GOOGLE_SLIDES_MCP_ACCESS_TOKEN", "env_refresh": "GOOGLE_SLIDES_MCP_REFRESH_TOKEN"},
+    "google-calendar": {"name": "Google Calendar", "endpoint": os.environ.get("GOOGLE_CALENDAR_MCP_URL", "https://calendarmcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وOAuth client خاص", "env_access": "GOOGLE_CALENDAR_MCP_ACCESS_TOKEN", "env_refresh": "GOOGLE_CALENDAR_MCP_REFRESH_TOKEN"},
+    "google-chat": {"name": "Google Chat", "endpoint": os.environ.get("GOOGLE_CHAT_MCP_URL", "https://chatmcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وOAuth client خاص", "env_access": "GOOGLE_CHAT_MCP_ACCESS_TOKEN", "env_refresh": "GOOGLE_CHAT_MCP_REFRESH_TOKEN"},
+    "google-tasks": {"name": "Google Tasks", "endpoint": os.environ.get("GOOGLE_TASKS_MCP_URL", "https://tasksmcp.googleapis.com/mcp/v1"), "scopes": "", "category": "Google Workspace", "note": "يحتاج مشروع Google Cloud وOAuth client خاص", "env_access": "GOOGLE_TASKS_MCP_ACCESS_TOKEN", "env_refresh": "GOOGLE_TASKS_MCP_REFRESH_TOKEN"},
+    "canva": {"name": "Canva", "endpoint": os.environ.get("CANVA_MCP_URL", "https://mcp.canva.com/mcp"), "scopes": "profile:read design:meta:read design:content:read design:content:write asset:read asset:write folder:read brandkit:read", "category": "تصميم", "note": "OAuth؛ بعض الأدوات Pro/رصيد AI", "env_access": "CANVA_MCP_ACCESS_TOKEN", "env_refresh": "CANVA_MCP_REFRESH_TOKEN"},
+    "figma": {"name": "Figma", "endpoint": os.environ.get("FIGMA_MCP_URL", "https://mcp.figma.com/mcp"), "scopes": "", "category": "تصميم", "note": "OAuth؛ قد يقتصر على عملاء معتمدين/مقاعد مدفوعة", "env_access": "FIGMA_MCP_ACCESS_TOKEN", "env_refresh": "FIGMA_MCP_REFRESH_TOKEN"},
+    "notion": {"name": "Notion", "endpoint": os.environ.get("NOTION_MCP_URL", "https://mcp.notion.com/mcp"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth", "env_access": "NOTION_MCP_ACCESS_TOKEN", "env_refresh": "NOTION_MCP_REFRESH_TOKEN"},
+    "slack": {"name": "Slack", "endpoint": os.environ.get("SLACK_MCP_URL", "https://mcp.slack.com/mcp"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth وموافقة مساحة العمل", "env_access": "SLACK_MCP_ACCESS_TOKEN", "env_refresh": "SLACK_MCP_REFRESH_TOKEN"},
+    "zoom": {"name": "Zoom", "endpoint": os.environ.get("ZOOM_MCP_URL", "https://mcp.zoom.us/"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth؛ غالبًا خطة مدفوعة", "env_access": "ZOOM_MCP_ACCESS_TOKEN", "env_refresh": "ZOOM_MCP_REFRESH_TOKEN"},
+    "asana": {"name": "Asana", "endpoint": os.environ.get("ASANA_MCP_URL", "https://mcp.asana.com/v2/mcp"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth؛ قد يحتاج تطبيقًا مسجلًا مسبقًا", "env_access": "ASANA_MCP_ACCESS_TOKEN", "env_refresh": "ASANA_MCP_REFRESH_TOKEN"},
+    "monday": {"name": "monday.com", "endpoint": os.environ.get("MONDAY_MCP_URL", "https://mcp.monday.com/mcp"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth أو API token", "env_access": "MONDAY_MCP_ACCESS_TOKEN", "env_refresh": "MONDAY_MCP_REFRESH_TOKEN"},
+    "clickup": {"name": "ClickUp", "endpoint": os.environ.get("CLICKUP_MCP_URL", "https://mcp.clickup.com/mcp"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth؛ حدود خطة مجانية", "env_access": "CLICKUP_MCP_ACCESS_TOKEN", "env_refresh": "CLICKUP_MCP_REFRESH_TOKEN"},
+    "linear": {"name": "Linear", "endpoint": os.environ.get("LINEAR_MCP_URL", "https://mcp.linear.app/mcp"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth", "env_access": "LINEAR_MCP_ACCESS_TOKEN", "env_refresh": "LINEAR_MCP_REFRESH_TOKEN"},
+    "atlassian": {"name": "Atlassian (Jira/Confluence)", "endpoint": os.environ.get("ATLASSIAN_MCP_URL", "https://mcp.atlassian.com/v2/mcp"), "scopes": "", "category": "شغل وملاحظات", "note": "OAuth وموافقة المؤسسة", "env_access": "ATLASSIAN_MCP_ACCESS_TOKEN", "env_refresh": "ATLASSIAN_MCP_REFRESH_TOKEN"},
+    "github": {"name": "GitHub", "endpoint": os.environ.get("GITHUB_MCP_URL", "https://api.githubcopilot.com/mcp/"), "scopes": "", "category": "برمجة", "note": "OAuth أو PAT", "env_access": "GITHUB_MCP_ACCESS_TOKEN", "env_refresh": "GITHUB_MCP_REFRESH_TOKEN"},
+    "gitlab": {"name": "GitLab", "endpoint": os.environ.get("GITLAB_MCP_URL", "https://gitlab.com/api/v4/mcp"), "scopes": "", "category": "برمجة", "note": "OAuth/حساب GitLab", "env_access": "GITLAB_MCP_ACCESS_TOKEN", "env_refresh": "GITLAB_MCP_REFRESH_TOKEN"},
+    "sentry": {"name": "Sentry", "endpoint": os.environ.get("SENTRY_MCP_URL", "https://mcp.sentry.dev/mcp"), "scopes": "", "category": "برمجة", "note": "OAuth", "env_access": "SENTRY_MCP_ACCESS_TOKEN", "env_refresh": "SENTRY_MCP_REFRESH_TOKEN"},
+    "vercel": {"name": "Vercel", "endpoint": os.environ.get("VERCEL_MCP_URL", "https://mcp.vercel.com"), "scopes": "", "category": "برمجة", "note": "OAuth", "env_access": "VERCEL_MCP_ACCESS_TOKEN", "env_refresh": "VERCEL_MCP_REFRESH_TOKEN"},
+    "cloudflare": {"name": "Cloudflare", "endpoint": os.environ.get("CLOUDFLARE_MCP_URL", "https://mcp.cloudflare.com/mcp"), "scopes": "", "category": "برمجة", "note": "OAuth", "env_access": "CLOUDFLARE_MCP_ACCESS_TOKEN", "env_refresh": "CLOUDFLARE_MCP_REFRESH_TOKEN"},
+    "huggingface": {"name": "Hugging Face", "endpoint": os.environ.get("HUGGINGFACE_MCP_URL", "https://huggingface.co/mcp"), "scopes": "", "category": "برمجة", "note": "بحث عام متاح؛ حساب للعمليات الخاصة", "env_access": "HUGGINGFACE_MCP_ACCESS_TOKEN", "env_refresh": "HUGGINGFACE_MCP_REFRESH_TOKEN"},
+    "supabase": {"name": "Supabase", "endpoint": os.environ.get("SUPABASE_MCP_URL", "https://mcp.supabase.com/mcp"), "scopes": "", "category": "بيانات", "note": "OAuth؛ حصر المشروع موصى به", "env_access": "SUPABASE_MCP_ACCESS_TOKEN", "env_refresh": "SUPABASE_MCP_REFRESH_TOKEN"},
+    "neon": {"name": "Neon", "endpoint": os.environ.get("NEON_MCP_URL", "https://mcp.neon.tech/mcp"), "scopes": "", "category": "بيانات", "note": "OAuth", "env_access": "NEON_MCP_ACCESS_TOKEN", "env_refresh": "NEON_MCP_REFRESH_TOKEN"},
+    "airtable": {"name": "Airtable", "endpoint": os.environ.get("AIRTABLE_MCP_URL", "https://mcp.airtable.com/mcp"), "scopes": "", "category": "بيانات", "note": "OAuth أو personal token", "env_access": "AIRTABLE_MCP_ACCESS_TOKEN", "env_refresh": "AIRTABLE_MCP_REFRESH_TOKEN"},
+    "box": {"name": "Box", "endpoint": os.environ.get("BOX_MCP_URL", "https://mcp.box.com"), "scopes": "", "category": "بيانات", "note": "OAuth؛ غالبًا Business فأعلى", "env_access": "BOX_MCP_ACCESS_TOKEN", "env_refresh": "BOX_MCP_REFRESH_TOKEN"},
+    "hubspot": {"name": "HubSpot", "endpoint": os.environ.get("HUBSPOT_MCP_URL", "https://mcp.hubspot.com"), "scopes": "", "category": "مبيعات ودعم", "note": "OAuth؛ بعض الأدوات مدفوعة", "env_access": "HUBSPOT_MCP_ACCESS_TOKEN", "env_refresh": "HUBSPOT_MCP_REFRESH_TOKEN"},
+    "salesforce": {"name": "Salesforce", "endpoint": os.environ.get("SALESFORCE_MCP_URL", "https://api.salesforce.com/platform/mcp/v1"), "scopes": "", "category": "مبيعات ودعم", "note": "OAuth وإعداد مؤسسة Salesforce", "env_access": "SALESFORCE_MCP_ACCESS_TOKEN", "env_refresh": "SALESFORCE_MCP_REFRESH_TOKEN"},
+    "intercom": {"name": "Intercom", "endpoint": os.environ.get("INTERCOM_MCP_URL", "https://mcp.intercom.com/mcp"), "scopes": "", "category": "مبيعات ودعم", "note": "OAuth أو token", "env_access": "INTERCOM_MCP_ACCESS_TOKEN", "env_refresh": "INTERCOM_MCP_REFRESH_TOKEN"},
+    "stripe": {"name": "Stripe", "endpoint": os.environ.get("STRIPE_MCP_URL", "https://mcp.stripe.com"), "scopes": "", "category": "دفع وتجارة", "note": "OAuth أو مفتاح مقيد؛ موافقة قبل أي دفع/استرداد", "env_access": "STRIPE_MCP_ACCESS_TOKEN", "env_refresh": "STRIPE_MCP_REFRESH_TOKEN"},
+    "paypal": {"name": "PayPal", "endpoint": os.environ.get("PAYPAL_MCP_URL", "https://mcp.paypal.com/mcp"), "scopes": "", "category": "دفع وتجارة", "note": "OAuth/بيانات تاجر؛ موافقة قبل أي عملية مالية", "env_access": "PAYPAL_MCP_ACCESS_TOKEN", "env_refresh": "PAYPAL_MCP_REFRESH_TOKEN"},
+    "shopify": {"name": "Shopify", "endpoint": os.environ.get("SHOPIFY_MCP_URL", ""), "scopes": "", "category": "دفع وتجارة", "note": "لا رابط عام ثابت منشور؛ التثبيت من دليل تطبيقات المساعد أو Dev MCP محلي", "env_access": "SHOPIFY_MCP_ACCESS_TOKEN", "env_refresh": "SHOPIFY_MCP_REFRESH_TOKEN"},
+    "square": {"name": "Square", "endpoint": os.environ.get("SQUARE_MCP_URL", "https://mcp.squareup.com/mcp"), "scopes": "", "category": "دفع وتجارة", "note": "OAuth؛ موافقة قبل أي عملية مالية", "env_access": "SQUARE_MCP_ACCESS_TOKEN", "env_refresh": "SQUARE_MCP_REFRESH_TOKEN"},
+    "zapier": {"name": "Zapier", "endpoint": os.environ.get("ZAPIER_MCP_URL", "https://mcp.zapier.com/api/v1/connect"), "scopes": "", "category": "أتمتة", "note": "OAuth أو token؛ حدود خطة مجانية", "env_access": "ZAPIER_MCP_ACCESS_TOKEN", "env_refresh": "ZAPIER_MCP_REFRESH_TOKEN"},
 }
 _MCP_FILE = TMP / "mcp-connectors.json"
 _MCP_PENDING = {}
@@ -1470,7 +1496,9 @@ def mcp_list():
         st = mcp_status(key)
         out.append({"connector": key, "name": st["name"],
                     "endpoint": st["endpoint"], "connected": st["connected"],
-                    "builtin": key in MCP_CONNECTORS})
+                    "builtin": key in MCP_CONNECTORS,
+                    "category": st.get("category",""),
+                    "note": st.get("note","")})
     return {"ok": True, "connectors": out,
             "note": "ضيف أي موقع عنده خادم MCP رسمي بـ«ضيف موصل MCP اسمه "
                     "كذا رابطه https://...» يا صاحبي."}
@@ -1558,7 +1586,7 @@ def mcp_status(key="canva"):
     conn = _mcp_conn(key)
     access, refresh, saved = _mcp_tokens(key)
     return {"ok": True, "connector": key, "name": conn["name"],
-            "endpoint": conn["endpoint"],
+            "endpoint": conn["endpoint"], "category": conn.get("category",""), "note": conn.get("note",""),
             "connected": bool(access or refresh),
             "token_source": ("secrets" if os.environ.get(conn["env_access"])
                              or os.environ.get(conn["env_refresh"])

@@ -76,7 +76,11 @@ function planTask_(body) {
     '\n\nالمهمة: ' + task +
     '\nارجع JSON بس من غير أي كلام بره:\n' +
     '{"goal":"الهدف","summary":"ملخص الخطة في سطر","steps":[{"tool":"browser|mcp|n8n|search|office|image|audio|video|schedule","action":"فعل قصير","detail":"الخطوة بالظبط","needs_approval":false}],"risks":"مخاطر أو فاضي"}';
-  var chain = configuredAdvisors_();
+  var sensitivity = classifySensitivity_(task);
+  var safePrompt = sanitizeForAdvisor_(prompt);
+  auditPrivacy_(sensitivity, '', sensitivity === 'secret' ? 'blocked-external' : 'classified');
+  if (sensitivity === 'secret') return { error: 'وقفت يا صاحبي 🛡️ المهمة فيها سر، والأسرار ما بتخرجش لأي نموذج خارجي أبدًا. شيل السر وجرّب تاني.', privacy: 'secret-blocked' };
+  var chain = configuredAdvisors_().filter(function (a) { return advisorAllowed_(a, sensitivity); });
   if (!chain.length) return { error: 'لسه ما ربطتش Gemini يا صاحبي، حط مفتاحه في Script Properties والعقل يشتغل.' };
   /* Gemini الأول دايمًا لأنه العقل، والباقي احتياطي كوتا بس */
   chain.sort(function (x, y) {
@@ -85,7 +89,8 @@ function planTask_(body) {
   });
   for (var i = 0; i < chain.length; i++) {
     try {
-      var out = callAdvisor_(chain[i], prompt);
+      auditPrivacy_(sensitivity, chain[i].name, 'sent-sanitized');
+      var out = callAdvisor_(chain[i], safePrompt);
       var m = String(out.text || '').match(/\{[\s\S]*\}/);
       if (!m) continue;
       var plan = sanitizePlan_(JSON.parse(m[0]));
@@ -208,23 +213,61 @@ function hourly_() {
 /* ---------------- الشات والمستشارين ---------------- */
 
 var ADVISORS = [
-  { name: 'Gemini', keyProp: 'GEMINI_API_KEY', modelProp: 'GEMINI_MODEL', model: 'gemini-3.8-flash', models: ['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'], kind: 'gemini' },
-  { name: 'Groq', keyProp: 'GROQ_API_KEY', modelProp: 'GROQ_MODEL', model: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions' },
-  { name: 'Cerebras', keyProp: 'CEREBRAS_API_KEY', modelProp: 'CEREBRAS_MODEL', model: 'llama-3.3-70b', url: 'https://api.cerebras.ai/v1/chat/completions' },
-  { name: 'OpenRouter', keyProp: 'OPENROUTER_API_KEY', modelProp: 'OPENROUTER_MODEL', model: 'meta-llama/llama-3.3-70b-instruct:free', url: 'https://openrouter.ai/api/v1/chat/completions' },
-  { name: 'Mistral', keyProp: 'MISTRAL_API_KEY', modelProp: 'MISTRAL_MODEL', model: 'mistral-small-latest', url: 'https://api.mistral.ai/v1/chat/completions' },
-  { name: 'Cohere', keyProp: 'COHERE_API_KEY', modelProp: 'COHERE_MODEL', model: 'command-r7b-12-2024', url: 'https://api.cohere.com/compatibility/v1/chat/completions' },
-  { name: 'Together', keyProp: 'TOGETHER_API_KEY', modelProp: 'TOGETHER_MODEL', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo-Free', url: 'https://api.together.xyz/v1/chat/completions' },
-  { name: 'SambaNova', keyProp: 'SAMBANOVA_API_KEY', modelProp: 'SAMBANOVA_MODEL', model: 'Meta-Llama-3.3-70B-Instruct', url: 'https://api.sambanova.ai/v1/chat/completions' },
-  { name: 'NVIDIA', keyProp: 'NVIDIA_API_KEY', modelProp: 'NVIDIA_MODEL', model: 'meta/llama-3.3-70b-instruct', url: 'https://integrate.api.nvidia.com/v1/chat/completions' },
-  { name: 'GitHubModels', keyProp: 'GITHUB_MODELS_TOKEN', modelProp: 'GITHUB_MODELS_MODEL', model: 'openai/gpt-4o-mini', url: 'https://models.github.ai/inference/chat/completions' },
-  { name: 'HuggingFace', keyProp: 'HF_TOKEN', modelProp: 'HF_MODEL', model: 'meta-llama/Llama-3.3-70B-Instruct', url: 'https://router.huggingface.co/v1/chat/completions' },
-  { name: 'DeepSeek', keyProp: 'DEEPSEEK_API_KEY', modelProp: 'DEEPSEEK_MODEL', model: 'deepseek-chat', url: 'https://api.deepseek.com/chat/completions' },
-  { name: 'Cloudflare', keyProp: 'CLOUDFLARE_API_TOKEN', modelProp: 'CLOUDFLARE_MODEL', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', kind: 'cloudflare' }
+  { name: 'Gemini', keyProp: 'GEMINI_API_KEY', modelProp: 'GEMINI_MODEL', model: 'gemini-3.8-flash', models: ['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'], kind: 'gemini', free: true, trust: 'trusted', freeNote: 'مجاني بحدود يومية لكل موديل' },
+  { name: 'Groq', keyProp: 'GROQ_API_KEY', modelProp: 'GROQ_MODEL', model: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'مجاني بحدود' },
+  { name: 'Cerebras', keyProp: 'CEREBRAS_API_KEY', modelProp: 'CEREBRAS_MODEL', model: 'llama-3.3-70b', url: 'https://api.cerebras.ai/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'مجاني بحدود' },
+  { name: 'OpenRouter', keyProp: 'OPENROUTER_API_KEY', modelProp: 'OPENROUTER_MODEL', model: 'meta-llama/llama-3.3-70b-instruct:free', url: 'https://openrouter.ai/api/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'موديلات :free مجانية بحدود' },
+  { name: 'Mistral', keyProp: 'MISTRAL_API_KEY', modelProp: 'MISTRAL_MODEL', model: 'mistral-small-latest', url: 'https://api.mistral.ai/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'خطة مجانية/تجريبية بحدود' },
+  { name: 'Cohere', keyProp: 'COHERE_API_KEY', modelProp: 'COHERE_MODEL', model: 'command-r7b-12-2024', url: 'https://api.cohere.com/compatibility/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'مفتاح تجريبي بحدود' },
+  { name: 'Together', keyProp: 'TOGETHER_API_KEY', modelProp: 'TOGETHER_MODEL', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo-Free', url: 'https://api.together.xyz/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'موديل Free المحدد فقط' },
+  { name: 'SambaNova', keyProp: 'SAMBANOVA_API_KEY', modelProp: 'SAMBANOVA_MODEL', model: 'Meta-Llama-3.3-70B-Instruct', url: 'https://api.sambanova.ai/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'مجاني بحدود' },
+  { name: 'NVIDIA', keyProp: 'NVIDIA_API_KEY', modelProp: 'NVIDIA_MODEL', model: 'meta/llama-3.3-70b-instruct', url: 'https://integrate.api.nvidia.com/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'رصيد/حدود مجانية' },
+  { name: 'GitHubModels', keyProp: 'GITHUB_MODELS_TOKEN', modelProp: 'GITHUB_MODELS_MODEL', model: 'openai/gpt-4o-mini', url: 'https://models.github.ai/inference/chat/completions', free: true, trust: 'free_api', freeNote: 'مجاني بحدود' },
+  { name: 'HuggingFace', keyProp: 'HF_TOKEN', modelProp: 'HF_MODEL', model: 'meta-llama/Llama-3.3-70B-Instruct', url: 'https://router.huggingface.co/v1/chat/completions', free: true, trust: 'free_api', freeNote: 'مجاني بحدود' },
+  { name: 'DeepSeek', keyProp: 'DEEPSEEK_API_KEY', modelProp: 'DEEPSEEK_MODEL', model: 'deepseek-chat', url: 'https://api.deepseek.com/chat/completions', free: false, trust: 'paid', freeNote: 'مدفوع — معطّل افتراضيًا' },
+  { name: 'Cloudflare', keyProp: 'CLOUDFLARE_API_TOKEN', modelProp: 'CLOUDFLARE_MODEL', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', kind: 'cloudflare', free: true, trust: 'free_api', freeNote: 'مجاني بحدود Neurons' }
 ];
+
+
+/* ===== حماية المعلومات: تصنيف + تنقية + تدقيق =====
+   النماذج المفتوحة/غير الموثوقة ومن غير API: مهام عامة غير مهمة وغير
+   شخصية فقط وبعد التنقية. الشخصي: Gemini أو المحلي فقط. الأسرار
+   (مفاتيح/كلمات سر/توكنات) لا تخرج لأي نموذج خارجي أبدًا. */
+var OPEN_SOURCE_UNTRUSTED = [
+  { name: 'KiloAnonymous', enabled: false, note: 'معطّل: خصوصية غير مؤكدة، عام فقط لو فعّله المستخدم صراحة' },
+  { name: 'OVHAnonymous', enabled: false, note: 'معطّل افتراضيًا، عام فقط لو فعّله المستخدم صراحة' }
+];
+function classifySensitivity_(text) {
+  var t = String(text || '');
+  if (/(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|bearer\s+[A-Za-z0-9._-]{12,}|sk-[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,}|كلمة السر|الباسورد|password\s*[:=]|otp|رمز التحقق|رقم البطاقة|iban)/i.test(t)) return 'secret';
+  if (/[\w.+-]+@[\w-]+\.[\w.]+|(?:\+?20|0)?1[0125]\d{8}|\b\d{14}\b|عنواني|رقم تليفوني|حسابي البنكي|مرتبي|راتبي|ملفي الشخصي|بياناتي|صورتي الشخصية|عقدي|فاتورتي/i.test(t)) return 'personal';
+  return 'public';
+}
+function sanitizeForAdvisor_(text) {
+  return String(text || '')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[إيميل محذوف]')
+    .replace(/(?:\+?20|0)?1[0125]\d{8}/g, '[رقم محذوف]')
+    .replace(/\b\d{14}\b/g, '[رقم قومي محذوف]')
+    .replace(/\b(?:\d[ -]?){13,19}\b/g, '[رقم بطاقة محذوف]')
+    .replace(/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/g, '[IBAN محذوف]')
+    .replace(/(api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|كلمة السر|الباسورد)\s*[:=]\s*\S+/gi, '$1: [سر محذوف]')
+    .replace(/bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [توكن محذوف]')
+    .replace(/sk-[A-Za-z0-9]{16,}/g, '[مفتاح محذوف]')
+    .replace(/AIza[A-Za-z0-9_-]{20,}/g, '[مفتاح محذوف]');
+}
+function auditPrivacy_(level, advisor, action) {
+  try { sheet_('PrivacyAudit').appendRow([new Date(), level, advisor, action]); } catch (e) {}
+}
+function advisorAllowed_(a, level) {
+  if (!a.free && prop_('ALLOW_PAID_ADVISORS') !== '1') return false;
+  if (level === 'secret') return false;
+  if (level === 'personal') return a.trust === 'trusted';
+  return true;
+}
 
 function configuredAdvisors_() {
   return ADVISORS.filter(function (a) {
+    if (!a.free && prop_('ALLOW_PAID_ADVISORS') !== '1') return false;
     if (!prop_(a.keyProp)) return false;
     if (a.kind === 'cloudflare' && !prop_('CLOUDFLARE_ACCOUNT_ID')) return false;
     return true;
@@ -242,7 +285,11 @@ function chat_(body) {
   var re = /عقار|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|التجمع|العاصمة الإدارية|الشروق|تنازل|عمولة/.test(q);
   var reSkill = re ? '\nمهارة مستشار العقارات: إنت خبير عقاري مصري (مدينتي، الرحاب، القاهرة الجديدة، العاصمة، الشروق). افحص داتا الإعلانات المرفقة إن وجدت: الإيجار الأقدم من ٢٥ يوم استبعده، ولو العمولة من المستأجر نبه (لازم مستأجر مباشر)، التمليك اعرضه حتى لو قديم، اذكر كود الوحدة، رتب المطابق ١٠٠٪ ثم الأقرب مواصفات ثم الأقرب ميزانية، واحسب سعر المتر وقارن. اكتب إعلان بيعي أو سكريبت تعليق صوتي لو اتطلب. الاستشارة القانونية: اشرح بدقة واختم بتنبيه إنها إرشادية ولازم مراجعة محامي/الجهة المختصة قبل أي إجراء. ما تخترعش وحدات أو أسعار مش في الداتا.' : '';
   var prompt = PERSONA + reSkill + (body.reData ? '\nداتا الإعلانات:\n' + String(body.reData).slice(0, 60000) : '') + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
-  var chain = configuredAdvisors_();
+  var sensitivity = classifySensitivity_(q + ' ' + (body.reData || ''));
+  var safePrompt = sanitizeForAdvisor_(prompt);
+  auditPrivacy_(sensitivity, '', sensitivity === 'secret' ? 'blocked-external' : 'classified');
+  if (sensitivity === 'secret') return { text: 'وقفت يا صاحبي 🛡️ الطلب فيه سر (مفتاح/كلمة سر/توكن)، والأسرار ما بتخرجش لأي نموذج خارجي أبدًا. شيل السر وابعت الطلب من غيره، وأنا أكمل محليًا أو بـ Gemini بعد التنقية.', privacy: 'secret-blocked' };
+  var chain = configuredAdvisors_().filter(function (a) { return advisorAllowed_(a, sensitivity); });
   if (!chain.length) return { text: 'لسه ما ربطتش مستشار يا صاحبي. حط أي مفتاح مجاني في Script Properties (Gemini أو Groq أو غيرهم) وأنا أشتغل على طول.' };
   /* تدوير واعي بالكوتا: نقطة البداية بتلف، والمستشار اللي كل موديلاته
      في فترة تهدئة كوتا بيروح آخر الطابور بدل ما نحرق طلب عليه. */
@@ -255,7 +302,8 @@ function chat_(body) {
   for (var i = 0; i < ordered.length; i++) {
     var a = ordered[i];
     try {
-      var out = callAdvisor_(a, prompt);
+      auditPrivacy_(sensitivity, a.name, 'sent-sanitized');
+      var out = callAdvisor_(a, safePrompt);
       if (!out || !out.text) throw new Error('رد فاضي');
       logQuota_(a.name, q.length, out.text.length, 'ok');
       logProvider_(a.name, true, '');
@@ -627,7 +675,8 @@ var SHEET_HEADERS = {
   Results: ['الوقت', 'النوع', 'الطلب', 'النتيجة'],
   Files: ['الوقت', 'الاسم', 'المجلد', 'المعرف', 'الحجم'],
   Providers: ['المستشار', 'نجاح', 'فشل', 'آخر استخدام', 'آخر خطأ'],
-  KeepAlive: ['الوقت', 'المصدر', 'الهدف', 'صاحي', 'كود الرد', 'ملحوظة']
+  KeepAlive: ['الوقت', 'المصدر', 'الهدف', 'صاحي', 'كود الرد', 'ملحوظة'],
+  PrivacyAudit: ['الوقت', 'مستوى الحساسية', 'المستشار', 'الإجراء']
 };
 
 function sheet_(name) {
@@ -658,6 +707,7 @@ function status_() {
   var trigger = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'hourly_'; });
   return {
     providers: providers,
+    advisors: ADVISORS.map(function(a){return {name:a.name,free:a.free,trust:a.trust,freeNote:a.freeNote,configured:!!prop_(a.keyProp),enabled:advisorAllowed_(a,'public')};}),
     memory: sheetRows_('Memory').length,
     tasks: sheetRows_('Tasks').length,
     scheduled: sheetRows_('Schedule').filter(function (r) { return r[1]; }).length,
