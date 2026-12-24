@@ -17,6 +17,98 @@
 
 var PERSONA = 'إنت صاحب ومساعد شخصي، بتكلم مصري بسيط، بتخاطب المستخدم يا صاحبي، بتنفذ على طول. رد على قد السؤال بالظبط: لو السؤال بسيط رد في سطر أو سطرين، ممنوع الحشو والمحاضرات والكلام بره الموضوع. لو مش فاهم قصد صاحبك اسأله سؤال توضيحي واحد قصير. لو شايفه بيعمل حاجة غلط قوله بإحساس الصداقة مش بمحاضرة.';
 
+/* دستور الموظف: Gemini هو العقل الكلي والكامل، والموظف (متصفح/موصلات
+   MCP/أتمتة) إيد بتنفّذ خطته بس. التعلم المحلي ذاكرة مساعدة بتتغذى
+   للعقل، مش عقل بديل بيقرر لوحده. القيود دي مكتوبة وملزمة في كل خطة،
+   وبتتفرض تاني في الكود بعد ما الخطة ترجع (sanitizePlan_). */
+var EMPLOYEE_CONSTITUTION =
+  'قيود والتزامات الموظف الملزمة:\n' +
+  '١) إنت (Gemini) العقل الكلي: خطط كل مهمة متصفح أو موصل MCP أو أتمتة بخطوات وأدوات محددة، والموظف ينفّذ خطتك بس من غير اجتهاد.\n' +
+  '٢) النشر والإرسال والدفع والمسح ونداء أي أداة MCP: موافقة صريحة من المستخدم قبل التنفيذ كل مرة (needs_approval=true).\n' +
+  '٣) ممنوع أتمتة مواقع الذكاء الاصطناعي (ChatGPT/Gemini/AI Studio/Claude) وواتساب الشخصي، وممنوع إنشاء حسابات آليًا.\n' +
+  '٤) لا كلمات سر أبدًا في الخطة أو الشات: تسجيل الدخول بحساب عمل الموظف من متغيرات سرية، أو المستخدم بنفسه في صفحة الدخول/OAuth.\n' +
+  '٥) وقوف فوري عند CAPTCHA أو تحقق أو صفحة دخول، والإبلاغ بصدق من غير ادعاء نجاح من غير دليل.\n' +
+  '٦) حدود خطوات: ١٢ خطوة كحد أقصى، وأقصر طريق للنتيجة، ولو المهمة أكبر قسّمها واطلب موافقة على الباقي.\n' +
+  '٧) اهتمامات المستخدم وذاكرته المساعدة تحت، راعيها في الخطة، وما تخترعش حقائق أو أسعار أو مواصفات مش في الطلب أو المصادر.\n' +
+  '٨) موصلات MCP: أي موقع عنده خادم MCP رسمي يتوصل برابطه وOAuth من الموقع نفسه؛ لو ما عندوش MCP رسمي، البديل موظف المتصفح بحساب العمل.';
+
+var PLAN_SENSITIVE = /نشر|انشر|إرسال|ارسال|ابعت|دفع|ادفع|شراء|اشتري|مسح|امسح|حذف|احذف|publish|send|pay|delete|post/i;
+var PLAN_BLOCKED = /chatgpt\.com|chat\.openai\.com|gemini\.google\.com|aistudio\.google\.com|web\.whatsapp\.com|claude\.ai/i;
+
+/* فرض القيود في الكود مهما قال العقل: سقف خطوات، موافقة للحساس،
+   حذف أي خطوة لموقع محظور أو طالبة كلمة سر. */
+function sanitizePlan_(plan) {
+  var steps = (plan && plan.steps) || [];
+  var clean = [], approvals = [];
+  for (var i = 0; i < steps.length && clean.length < 12; i++) {
+    var st = steps[i] || {};
+    var detail = String(st.detail || st.step || '').slice(0, 400);
+    if (!detail) continue;
+    if (PLAN_BLOCKED.test(detail) || /كلمة السر|الباسورد|password/i.test(detail)) continue;
+    var sensitive = !!st.needs_approval || PLAN_SENSITIVE.test(detail) ||
+      String(st.tool || '') === 'mcp';
+    var rec = { tool: String(st.tool || 'browser').slice(0, 40),
+                action: String(st.action || '').slice(0, 80),
+                detail: detail, needs_approval: sensitive };
+    clean.push(rec);
+    if (sensitive) approvals.push(detail);
+  }
+  return { goal: String((plan && plan.goal) || '').slice(0, 300),
+           summary: String((plan && plan.summary) || '').slice(0, 500),
+           steps: clean, approvals_needed: approvals,
+           risks: String((plan && plan.risks) || '').slice(0, 300),
+           stop_conditions: 'وقوف عند CAPTCHA/تحقق/دخول، وموافقة قبل نشر/إرسال/دفع/مسح/نداء MCP، وحد ١٢ خطوة.' };
+}
+
+/* Gemini يخطط كل مهمة (متصفح/موصل/أتمتة) من السيرفر السحابي،
+   وباقي المستشارين احتياطي لو حصته خلصت. */
+function planTask_(body) {
+  var task = String(body.task || '').trim();
+  if (!task) return { error: 'المهمة إيه يا صاحبي؟' };
+  var memory = '';
+  try { memory = sheetRows_('Memory').slice(-15).map(function (r) { return r[1]; }).join('\n'); } catch (e) {}
+  var prompt = EMPLOYEE_CONSTITUTION +
+    '\n\nاهتمامات المستخدم: ' + String(body.interests || 'مش مسجلة لسه') +
+    (memory ? '\nذاكرة مساعدة (مش عقل بديل):\n' + memory : '') +
+    (body.learned ? '\nاللي اتعلمه محليًا قبل كده:\n' + String(body.learned).slice(0, 2000) : '') +
+    '\nالأدوات المتاحة: ' + String(body.tools || 'متصفح الموظف، موصلات MCP الرسمية، أتمتة n8n، بحث، أوفيس، صور، صوت، فيديو، جدولة') +
+    '\nالموصلات المربوطة: ' + String(body.connectors || 'مش معروف') +
+    '\n\nالمهمة: ' + task +
+    '\nارجع JSON بس من غير أي كلام بره:\n' +
+    '{"goal":"الهدف","summary":"ملخص الخطة في سطر","steps":[{"tool":"browser|mcp|n8n|search|office|image|audio|video|schedule","action":"فعل قصير","detail":"الخطوة بالظبط","needs_approval":false}],"risks":"مخاطر أو فاضي"}';
+  var chain = configuredAdvisors_();
+  if (!chain.length) return { error: 'لسه ما ربطتش Gemini يا صاحبي، حط مفتاحه في Script Properties والعقل يشتغل.' };
+  /* Gemini الأول دايمًا لأنه العقل، والباقي احتياطي كوتا بس */
+  chain.sort(function (x, y) {
+    return (x.name === 'Gemini' ? 0 : 1) - (y.name === 'Gemini' ? 0 : 1) ||
+           advisorCooling_(x) - advisorCooling_(y);
+  });
+  for (var i = 0; i < chain.length; i++) {
+    try {
+      var out = callAdvisor_(chain[i], prompt);
+      var m = String(out.text || '').match(/\{[\s\S]*\}/);
+      if (!m) continue;
+      var plan = sanitizePlan_(JSON.parse(m[0]));
+      if (!plan.steps.length) continue;
+      logQuota_(chain[i].name, task.length, out.text.length, 'plan-ok');
+      saveResult_('plan', task, plan.summary);
+      return { plan: plan, brain: chain[i].name, model: out.model || '',
+               constitution: EMPLOYEE_CONSTITUTION };
+    } catch (err) {
+      logProvider_(chain[i].name, false, String(err.message || err).slice(0, 200));
+    }
+  }
+  return { error: 'عقل Gemini ما ردش دلوقتي يا صاحبي (ممكن حصته خلصت)، جرّب كمان شوية. المهمة محفوظة ومش هتتنفذ من غير خطة.' };
+}
+
+/* سجل موصلات MCP في السحابة (اسم/رابط/حالة بس، لا توكنات أبدًا) */
+function saveMcpConnector_(c) {
+  if (!c || !c.endpoint) return { error: 'رابط موصل MCP ناقص يا صاحبي' };
+  sheet_('McpConnectors').appendRow([new Date(), c.key || '', c.name || '',
+                                     c.endpoint, c.status || 'مضاف']);
+  return { text: 'حفظت موصل MCP «' + (c.name || c.key) + '» في السحابة يا صاحبي 🔌' };
+}
+
 /* ---------------- مداخل الويب ---------------- */
 
 function doGet(e) {
@@ -61,6 +153,9 @@ function doPost(e) {
       case 'employeeStatus': result = { employee: sheetRows_('Employee') }; break;
       case 'wakeStatus': result = wakeStatus_(); break;
       case 'wakeNow': result = keepAliveWorker_('chat'); break;
+      case 'planTask': result = planTask_(body); break;
+      case 'saveMcpConnector': result = saveMcpConnector_(body.connector || {}); break;
+      case 'listMcpConnectors': result = { connectors: sheetRows_('McpConnectors') }; break;
       default: result = { error: 'أكشن مش معروف: ' + action };
     }
     result.ok = result.ok !== false;

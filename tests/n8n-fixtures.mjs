@@ -34,6 +34,8 @@ function loadChat(fetchImpl) {
         message: 'سير العمل المدمج شغال يا صاحبي 🔀' } };
     },
     wakeReply: async () => 'WAKE',
+    geminiPlan: async () => ({ brain: 'Gemini', plan: { summary: 'خطة', steps: [] } }),
+    planText: () => '🧠 خطة Gemini',
     fetchT: async (url, opt) => { calls.push({ url, opt }); return fetchImpl(url, opt); },
   };
   vm.createContext(ctx);

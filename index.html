@@ -376,11 +376,11 @@ function toolArms(){
   {id:'audio',name:'🎙️ ذراع الصوت',status:worker?'مربوط بجهاز الكلود':'جاهز بصوت المتصفح',detail:'تعليق صوتي عربي، تسجيل ريكورد، تعلم النطق واللهجة'},
   {id:'search',name:'🔎 ذراع البحث',status:'جاهز',detail:'بحث وأخبار وأسعار وطقس لحظيًا بالمصدر، والوقت والتاريخ من النت'},
   {id:'sites',name:'🔗 ذراع المواقع',status:sites?('مربوط '+sites+' موقع'):'جاهز للربط',detail:'موظف متصفح بحساب عمل خاص بيه وبروفايل دائم على جهاز الكلود يسجل دخوله في المواقع (Canva وغيره) بموافقتك، ويقف عند CAPTCHA والتحقق، والنشر والدفع بموافقة صريحة'},
-  {id:'mcp',name:'🔌 ذراع موصلات MCP الرسمية',status:worker?'جاهز للربط من الشات':'يحتاج جهاز الكلود',detail:'Canva الرسمي https://mcp.canva.com/mcp بـ OAuth وPKCE: توافق مرة واحدة في متصفحك، إنشاء تصميم وتصدير بالأدوات الرسمية بعد موافقتك، والتوكن في أسرار الجهاز مش الشات'},
+  {id:'mcp',name:'🔌 ذراع موصلات MCP الرسمية',status:worker?'جاهز للربط من الشات':'يحتاج جهاز الكلود',detail:'أي موقع عنده خادم MCP رسمي يتوصل برابطه من الشات (Canva مدمج)، اكتشاف OAuth/DCR وPKCE، أدوات ونداء بموافقة صريحة، والتوكن في أسرار الجهاز مش الشات. لو الموقع ما عندوش MCP رسمي البديل موظف المتصفح'},
   {id:'realestate',name:'🏢 ذراع العقارات',status:store.get('reData','')?'مربوط بداتا إعلانات':'جاهز',detail:'فرز وترتيب إعلانات، كتابة إعلان، استشارة قانونية عامة'},
   {id:'schedule',name:'⏰ ذراع الجدولة',status:cloud?'مربوط بالسيرفر السحابي':'يحتاج السيرفر السحابي',detail:'شغل مجدول يتنفذ في معاده حتى والجهاز مقفول'},
   {id:'n8n',name:'🔀 ذراع أتمتة n8n',status:n8nCfg()?'مربوط':'جاهز للربط',detail:'سير عمل أتمتة يشتغل من الشات بـ«شغّل سير عمل n8n» ويرجع النتيجة هنا، وداخل منظومة الإيقاظ المتبادلة'},
-  {id:'advisor',name:'🧠 المستشار',status:advisor?'مربوط':'مش مربوط',detail:'Gemini وغيره: فهم وتخطيط وكتابة وتحليل، وأي حاجة أقف فيها يرجع له ويعلمني'}];}
+  {id:'advisor',name:'🧠 المستشار',status:advisor?'مربوط':'مش مربوط',detail:'Gemini العقل الكلي والكامل للموظف: يخطط كل مهمة متصفح/موصل/أتمتة بخطوات وقيود مكتوبة واهتماماتك، والموظف ينفّذ بس. التعلم المحلي ذاكرة مساعدة للعقل مش عقل بديل'}];}
 function armsText(){return toolArms().map(a=>a.name+' — '+a.status+': '+a.detail).join('\n');}
 
 /* موصلات المواقع: المستخدم يسجل دخوله بنفسه في تبويب جديد،
@@ -461,64 +461,192 @@ function markConnectorDone(q,pair){
    تخزينه المؤقت — مش الشات. حدود: Canva ممكن تطلب إدراج رابط الرجوع
    في قائمة سماح لعملاء مخصصين، والتخزين المؤقت بيضيع مع إعادة التشغيل.
    لو مش مربوط، التصميم المدمج (بوستر canvas) شغال دايمًا كبديل. */
-async function mcpWorker(action,code,brief){
- const res=await workerTool('mcp',[action,code||'',brief||''],300000);
+/* دستور الموظف: Gemini العقل الكلي والكامل، والموظف إيد بتنفّذ خطته.
+   التعلم المحلي ذاكرة مساعدة بتتغذى للعقل، مش عقل بديل. */
+const EMPLOYEE_CONSTITUTION=[
+ 'Gemini يخطط كل مهمة متصفح/موصل MCP/أتمتة، والموظف ينفّذ الخطة بس',
+ 'موافقة صريحة قبل نشر/إرسال/دفع/مسح ونداء أي أداة MCP',
+ 'ممنوع أتمتة مواقع الذكاء الاصطناعي وواتساب الشخصي وإنشاء حسابات آليًا',
+ 'لا كلمات سر في الشات أو الخطة أبدًا',
+ 'وقوف عند CAPTCHA/تحقق/دخول والإبلاغ بصدق من غير ادعاء نجاح',
+ 'حد ١٢ خطوة للمهمة، وأقصر طريق للنتيجة',
+ 'مراعاة اهتمامات المستخدم، وعدم اختراع حقائق أو أسعار'];
+function userInterests(){return store.get('interests',[]);}
+function interestsReply(q,pair){
+ const n=normQ(q);
+ const m=q.match(/(?:اهتم|مهتم|ركز|خلي بالك)\s*(?:ب|في|على)?\s*(.+)/);
+ if(/اهتماماتي|انا مهتم بايه|أنا مهتم/.test(n)&&!m)
+  return reply(userInterests().length?
+   'اهتماماتك اللي مراعيها في كل خطة يا صاحبي: '+userInterests().join('، ')+
+   '\nضيف واحدة بـ«اهتم بـ...» وأحفظها لعقل Gemini.':
+   'لسه ما سجلتش اهتمامات يا صاحبي. قولي «اهتم بـ...» وأحفظها، وعقل Gemini يراعيها في تخطيط كل مهمة.',pair);
+ if(m&&m[1].trim().length>1){
+  const item=m[1].trim().replace(/[.!؟?]+$/,'');
+  const list=userInterests();if(!list.includes(item))list.push(item);
+  store.set('interests',list.slice(-20));
+  if(store.get('cloud',{}).url)cloudCall('remember',{text:'اهتمام المستخدم: '+item});
+  return reply('حفظت اهتمامك يا صاحبي: «'+item+'» — عقل Gemini هيراعيه في تخطيط مهام الموظف.',pair);}
+ return null;}
+/* فرض القيود على أي خطة راجعة مهما قال العقل */
+function sanitizePlanClient(plan){
+ if(!plan||!Array.isArray(plan.steps))return null;
+ const steps=[];
+ for(const st of plan.steps){
+  const detail=String(st.detail||st.step||'').slice(0,400);
+  if(!detail||steps.length>=12)continue;
+  if(/chatgpt\.com|chat\.openai\.com|gemini\.google\.com|aistudio\.google\.com|web\.whatsapp\.com|claude\.ai/i.test(detail))continue;
+  if(/كلمة السر|الباسورد|password/i.test(detail))continue;
+  const sensitive=!!st.needs_approval||st.tool==='mcp'||
+   /نشر|انشر|إرسال|ارسال|ابعت|دفع|ادفع|شراء|اشتري|مسح|امسح|حذف|احذف|publish|send|pay|delete/i.test(detail);
+  steps.push({tool:String(st.tool||'browser'),action:String(st.action||''),
+   detail,needs_approval:sensitive});}
+ if(!steps.length)return null;
+ return {goal:String(plan.goal||''),summary:String(plan.summary||''),steps,
+  approvals_needed:steps.filter(x=>x.needs_approval).map(x=>x.detail),
+  risks:String(plan.risks||'')};}
+/* Gemini يخطط من السيرفر السحابي؛ لو مش مربوط، مفتاح Gemini المباشر.
+   من غير عقل ما فيش تنفيذ أعمى: بنقول صراحة ونجهّز بس. */
+async function geminiPlan(task,context){
+ const learned=learnedList().slice(-5)
+  .map(x=>'«'+x.q+'»='+(x.canonical||x.meaning||'')).join('، ');
+ const payload={task,interests:userInterests().join('، ')||'مش مسجلة',
+  learned,tools:'متصفح الموظف Chrome/Firefox، موصلات MCP الرسمية، أتمتة n8n، بحث، أوفيس، صور، صوت، فيديو، جدولة',
+  connectors:(context||'')};
+ const cloud=await cloudCall('planTask',payload);
+ if(cloud&&cloud.plan){const plan=sanitizePlanClient(cloud.plan);
+  if(plan)return {plan,brain:cloud.brain||'Gemini'};}
+ if(advisorConnected()){
+  const prompt='إنت Gemini، العقل الكلي للموظف. قيودك الملزمة:\n- '+
+   EMPLOYEE_CONSTITUTION.join('\n- ')+
+   '\nاهتمامات المستخدم: '+payload.interests+
+   (learned?'\nذاكرة مساعدة محلية (مش عقل بديل): '+learned:'')+
+   '\nالمهمة: '+task+'\nارجع JSON بس: {"goal":"","summary":"","steps":[{"tool":"browser|mcp|n8n|search|office|image|audio|video|schedule","action":"","detail":"","needs_approval":false}],"risks":""}';
+  try{const t=await advisorText(prompt);
+   const m=t&&t.match(/\{[\s\S]*\}/);
+   if(m){const plan=sanitizePlanClient(JSON.parse(m[0]));
+    if(plan)return {plan,brain:'Gemini'};}}catch(e){}}
+ return null;}
+function planText(planned){
+ if(!planned)return '🧠 عقل Gemini ما ردش دلوقتي يا صاحبي، فجهزت المهمة بس ومش هنفّذ تنفيذ أعمى من غير خطة. جرّب تاني كمان شوية.';
+ const p=planned.plan;
+ return '🧠 خطة '+planned.brain+' (العقل الكلي، والموظف ينفّذ بس): '+
+  (p.summary||p.goal)+'\n'+
+  p.steps.map((s,i)=>(i+1)+'. ['+s.tool+'] '+s.detail+
+   (s.needs_approval?' ⏸️ محتاجة موافقتك':'')).join('\n')+
+  (p.risks?'\n⚠️ '+p.risks:'');}
+
+/* ---------- موصلات MCP رسمية عامة لأي موقع ---------- */
+async function mcpWorker(action,code,brief,connector,name,endpoint,tool,argsJson,approved){
+ const res=await workerTool('mcp',[action,code||'',brief||'',
+  connector||'canva',name||'',endpoint||'',tool||'',argsJson||'{}',!!approved],300000);
  return res.json;}
 function mcpNeedWorker(pair){
- return reply('موصلات MCP الرسمية بتشتغل من جهاز الكلود يا صاحبي، وهو مش مربوط لسه. اربطه من ➕ ← 🖥️ جهاز الكلود، وبعدين قولي «اربط كانفا الرسمي». والتصميم المدمج شغال من غيره.',pair);}
+ return reply('موصلات MCP الرسمية بتشتغل من جهاز الكلود يا صاحبي، وهو مش مربوط لسه. اربطه من ➕ ← 🖥️ جهاز الكلود، وبعدين قولي «اربط كانفا الرسمي» أو «ضيف موصل MCP». والتصميم المدمج وموظف المتصفح شغالين من غيره.',pair);}
+function mcpLocalList(){return store.get('mcpConnectors',[]);}
+function mcpRememberLocal(rec){
+ const list=mcpLocalList();const i=list.findIndex(c=>c.key===rec.key);
+ if(i>=0)list[i]=Object.assign({},list[i],rec);else list.push(rec);
+ store.set('mcpConnectors',list);
+ if(store.get('cloud',{}).url)
+  cloudCall('saveMcpConnector',{connector:rec});}
+function mcpKeyFrom(q){
+ const n=normQ(q);
+ if(/كانفا|canva/.test(n))return 'canva';
+ const hit=mcpLocalList().find(c=>n.includes(normQ(c.key))||n.includes(normQ(c.name||'')));
+ if(hit)return hit.key;
+ const m=n.match(/موصل\s+([a-z0-9\-]+)/i);
+ return m?m[1].toLowerCase():'';}
 function mcpCommand(q,pair){
  const n=normQ(q);
  const pending=store.get('mcpPendingConnect',null);
  if(pending&&(/code=/.test(q)||/^[A-Za-z0-9._\-]{24,}$/.test(q.trim()))){
   if(!workerCfg())return mcpNeedWorker(pair);
-  return taskReply('بيكمل ربط Canva الرسمي',['بيبدّل كود الموافقة بتوكن','بيحفظ التوكن على جهاز الكلود'],async()=>{
+  return taskReply('بيكمل ربط الموصل الرسمي',['بيبدّل كود الموافقة بتوكن','بيحفظ التوكن على جهاز الكلود'],async()=>{
    const r=await mcpWorker('connect_finish',q.trim());
    store.set('mcpPendingConnect',null);
-   return {text:'تمام يا صاحبي، Canva الرسمي اتربط 🔌✅\n'+(r.note||'')+
-    '\nدلوقتي قولي «اعملى بوستر كذا على كانفا» وهجهزه وأستنى موافقتك قبل الإنشاء الرسمي.'};},pair);}
+   mcpRememberLocal({key:r.connector||pending.key,name:pending.name||r.connector,
+    endpoint:pending.endpoint||'',status:'مربوط'});
+   return {text:'تمام يا صاحبي، الموصل الرسمي اتربط 🔌✅\n'+(r.note||'')+
+    '\nقولي «أدوات موصل '+(r.connector||pending.key)+'» أشوف أدواته، وأي نداء أداة بموافقتك الصريحة.'};},pair);}
+ if(/وافق علي نداء mcp|وافق علي اداه mcp|وافق على نداء/.test(n)){
+  const job=store.get('mcpPendingCall',null);
+  if(!job)return reply('مفيش نداء أداة MCP مستني موافقتك يا صاحبي. قولي «شغّل أداة كذا على موصل كذا» الأول.',pair);
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بينادي أداة MCP الرسمية',['بيتحقق من الأداة','بينفّذ بعد موافقتك'],async()=>{
+   const planned=await geminiPlan('نداء أداة MCP '+job.tool+' على موصل '+job.key);
+   const r=await mcpWorker('call','','',job.key,'','',job.tool,
+    JSON.stringify(job.arguments||{}),true);
+   store.set('mcpPendingCall',null);
+   return {text:planText(planned)+'\n\nنتيجة أداة '+job.tool+' على '+job.key+' يا صاحبي 🔌:\n'+
+    String(r.text||JSON.stringify(r.result||{},null,2)).slice(0,3000)};},pair);}
  if(/وافق علي انشاء تصميم|وافق علي تصميم كانفا الرسمي/.test(n)){
   const job=store.get('mcpPendingDesign',null);
   if(!job)return reply('مفيش تصميم Canva رسمي مستني موافقتك يا صاحبي. قولي «اعملى بوستر كذا على كانفا» الأول.',pair);
   if(!workerCfg())return mcpNeedWorker(pair);
-  return taskReply('بيعمل التصميم على Canva الرسمي',['بينادي أدوات Canva الرسمية','بيتابع إنشاء التصميم','بيصدّر النتيجة'],async()=>{
-   const r=await mcpWorker('design','',job.brief);
+  return taskReply('بيعمل التصميم على Canva الرسمي',['Gemini بيخطط','بينادي أدوات Canva الرسمية','بيتابع إنشاء التصميم','بيصدّر النتيجة'],async()=>{
+   const planned=await geminiPlan('إنشاء تصميم Canva رسمي: '+job.brief);
+   const r=await mcpWorker('design','',job.brief,'canva','','','','{}',true);
    store.set('mcpPendingDesign',null);
-   return {text:'التصميم الرسمي جاهز على Canva يا صاحبي 🎨'+
+   return {text:planText(planned)+'\n\nالتصميم الرسمي جاهز على Canva يا صاحبي 🎨'+
     (r.design_url?'\nرابط التصميم: '+r.design_url:'')+
     (r.export_url?'\nرابط التصدير: '+r.export_url:'')+
     (!r.design_url&&r.text?'\n'+r.text.slice(0,800):'')};},pair);}
- if(/موصلات mcp|الموصلات الرسميه|الموصلات الرسمية|حالة كانفا الرسمي|حاله كانفا الرسمي|كانفا الرسمي مربوط/.test(n)){
+ /* إضافة موصل جديد برابطه: «ضيف موصل MCP اسمه Notion رابطه https://...» */
+ if(/(ضيف|اضيف|أضيف|add).{0,30}(موصل|mcp)/i.test(n)||/موصل mcp جديد/.test(n)){
+  const urlM=q.match(/https?:\/\/[^\s]+/);
+  if(!urlM)return reply('ابعتلي رابط خادم MCP الرسمي بتاع الموقع يا صاحبي (يبدأ بـ https)، زي: «ضيف موصل MCP اسمه Notion رابطه https://mcp.notion.com/mcp».\nشرط أساسي: الموقع نفسه يكون موفّر خادم MCP رسمي وموافق على عملاء MCP بـ OAuth. لو ما عندوش، البديل موظف المتصفح بحساب العمل.',pair);
   if(!workerCfg())return mcpNeedWorker(pair);
-  return taskReply('بيفحص موصل Canva الرسمي',['بيسأل جهاز الكلود عن حالة الربط'],async()=>{
-   const r=await mcpWorker('status');
-   return {text:'🔌 موصلات MCP الرسمية يا صاحبي:\n• Canva ('+r.endpoint+') — '+
-    (r.connected?'مربوط ✅':'مش مربوط')+'\n'+(r.note||'')+
-    '\nالربط: «اربط كانفا الرسمي»، والفصل: «افصل كانفا الرسمي».'};},pair);}
- if(/اربط كانفا الرسمي|اربط mcp|ربط كانفا الرسمي|وصل كانفا الرسمي/.test(n)){
+  const nameM=q.match(/اسمه\s+([^\s]+(?:\s+[^\s]+)?)\s+رابطه/)||q.match(/موصل\s+(?:mcp\s+)?([A-Za-z][\w\- ]*?)\s+https?:/i);
+  const name=nameM?nameM[1].trim():'';
+  return taskReply('بيضيف موصل MCP',['بيسجل الخادم الرسمي في سجل الموصلات'],async()=>{
+   const r=await mcpWorker('add','','','',name,urlM[0].replace(/[،.]+$/,''));
+   mcpRememberLocal({key:r.connector,name:r.name,endpoint:r.endpoint,status:'مضاف'});
+   return {text:r.note};},pair);}
+ if(/شغل اداه|شغّل أداة|نادي اداه|استخدم اداه/.test(n)){
+  const key=mcpKeyFrom(q);
+  const toolM=q.match(/أداة\s+([A-Za-z0-9_\-]+)/)||q.match(/اداه\s+([A-Za-z0-9_\-]+)/);
+  if(!key||!toolM)return reply('قولي الأداة والموصل يا صاحبي، زي: «شغّل أداة search على موصل notion». وقولي «أدوات موصل كذا» أعرض أدواته الأول.',pair);
+  store.set('mcpPendingCall',{key,tool:toolM[1],arguments:{},at:new Date().toISOString()});
+  return reply('جهزت نداء أداة «'+toolM[1]+'» على موصل '+key+' يا صاحبي 🔌\nدي من قيود الموظف: أي نداء MCP بموافقة صريحة. قولي «وافق على نداء MCP» وGemini يخطط والموظف ينفّذ.',pair);}
+ if(/ادوات موصل|أدوات موصل|ادوات كانفا الرسميه|أدوات كانفا الرسمية/.test(n)){
+  const key=mcpKeyFrom(q)||'canva';
   if(!workerCfg())return mcpNeedWorker(pair);
-  return taskReply('بيجهّز ربط Canva الرسمي',['بيسجّل عميل MCP','بيجهّز رابط موافقة OAuth'],async()=>{
-   const r=await mcpWorker('connect_start');
-   store.set('mcpPendingConnect',{at:new Date().toISOString()});
-   const card=document.createElement('div');card.className='card';
-   card.innerHTML='<b>🔌 ربط Canva الرسمي (OAuth)</b><br>';
-   const a=document.createElement('a');a.href=r.authorize_url;a.target='_blank';
-   a.rel='noopener';a.textContent='افتح موافقة Canva وسجل دخولك بنفسك';
-   card.appendChild(a);
-   return {text:'افتح رابط الموافقة يا صاحبي وسجل دخولك في Canva بنفسك ووافق — كلمة سرك ما بتوصلناش أبدًا.'+
-    '\nبعد الموافقة المتصفح هيرجعك لصفحة الشات وفي الرابط كود، الصق الرابط كله أو الكود هنا وأكمل الربط.'+
-    '\nبأمانة: Canva ممكن ترفض رابط الرجوع لعملاء مخصصين لحد ما يتدرج في قائمة سماح، وساعتها البديل المدمج شغال.',node:card};},pair);}
- if(/افصل كانفا الرسمي|فصل كانفا الرسمي/.test(n)){
+  return taskReply('بيجيب أدوات الموصل الرسمية',['بينادي tools/list على الخادم الرسمي'],async()=>{
+   const r=await mcpWorker('tools','','',key);
+   return {text:'أدوات موصل '+key+' الرسمية المتاحة يا صاحبي:\n'+
+    (r.tools||[]).map(t=>'• '+t.name+(t.description?' — '+t.description:'')).join('\n')+
+    '\nلتشغيل واحدة: «شغّل أداة اسمها على موصل '+key+'».'};},pair);}
+ if(/افصل|فصل|امسح موصل|احذف موصل/.test(n)&&(/mcp|موصل|كانفا الرسمي/.test(n))){
+  const key=mcpKeyFrom(q)||'canva';
   if(!workerCfg())return mcpNeedWorker(pair);
-  return taskReply('بيفصل Canva الرسمي',['بيمسح التوكن من جهاز الكلود'],async()=>{
-   const r=await mcpWorker('disconnect');
+  const remove=/امسح|احذف/.test(n);
+  return taskReply(remove?'بيمسح الموصل':'بيفصل الموصل',['بينضف التوكن من جهاز الكلود'],async()=>{
+   const r=await mcpWorker(remove?'remove':'disconnect','','',key);
    store.set('mcpPendingConnect',null);
-   return {text:'فصلت Canva الرسمي يا صاحبي 🔌\n'+(r.note||'')};},pair);}
- if(/ادوات كانفا الرسميه|أدوات كانفا الرسمية/.test(n)){
+   if(remove)store.set('mcpConnectors',mcpLocalList().filter(c=>c.key!==key));
+   return {text:(remove?'مسحت':'فصلت')+' موصل '+key+' يا صاحبي 🔌\n'+(r.note||'')};},pair);}
+ if(/موصلات mcp|الموصلات الرسميه|الموصلات الرسمية|حالة كانفا الرسمي|حاله كانفا الرسمي|كانفا الرسمي مربوط|سجل الموصلات/.test(n)){
   if(!workerCfg())return mcpNeedWorker(pair);
-  return taskReply('بيجيب أدوات Canva الرسمية',['بينادي tools/list على الخادم الرسمي'],async()=>{
-   const r=await mcpWorker('tools');
-   return {text:'أدوات Canva الرسمية المتاحة يا صاحبي:\n'+
-    (r.tools||[]).map(t=>'• '+t.name).join('\n')};},pair);}
+  return taskReply('بيفحص سجل موصلات MCP',['بيسأل جهاز الكلود عن كل الموصلات'],async()=>{
+   const r=await mcpWorker('list');
+   const lines=(r.connectors||[]).map(c=>'• '+c.name+' ('+c.connector+') — '+c.endpoint+' — '+(c.connected?'مربوط ✅':'مش مربوط'));
+   return {text:'🔌 موصلات MCP الرسمية يا صاحبي:\n'+lines.join('\n')+
+    '\n\nضيف أي موقع عنده خادم MCP رسمي: «ضيف موصل MCP اسمه كذا رابطه https://...»، وبعدين «اربط موصل كذا» لموافقة OAuth من الموقع نفسه.'+
+    '\nشرط: الموقع يكون موفّر MCP رسمي وموافق على العملاء؛ لو لا، البديل موظف المتصفح بحساب العمل.'};},pair);}
+ if(/اربط|ربط|وصل/.test(n)&&(/mcp|موصل|كانفا الرسمي/.test(n))){
+  const key=mcpKeyFrom(q)||'canva';
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بيجهّز ربط الموصل الرسمي',['بيكتشف خادم التفويض','بيسجّل عميل MCP','بيجهّز رابط موافقة OAuth'],async()=>{
+   const r=await mcpWorker('connect_start','','',key);
+   store.set('mcpPendingConnect',{key,name:r.name,at:new Date().toISOString()});
+   const card=document.createElement('div');card.className='card';
+   card.innerHTML='<b>🔌 ربط '+(r.name||key)+' الرسمي (OAuth)</b><br>';
+   const a=document.createElement('a');a.href=r.authorize_url;a.target='_blank';
+   a.rel='noopener';a.textContent='افتح موافقة '+(r.name||key)+' وسجل دخولك بنفسك';
+   card.appendChild(a);
+   return {text:'افتح رابط الموافقة يا صاحبي وسجل دخولك في '+(r.name||key)+' بنفسك ووافق — كلمة سرك ما بتوصلناش أبدًا.'+
+    '\nبعد الموافقة الصق رابط الرجوع كله أو الكود هنا وأكمل الربط.'+
+    '\nبأمانة: الموقع ممكن يرفض تسجيل عميل مخصص أو رابط الرجوع لحد ما يسمح بيه، وساعتها البديل موظف المتصفح بحساب العمل.',node:card};},pair);}
  return null;}
 
 /* هوية الموظف: حساب Gmail عمل مخصص ينشئه المستخدم بنفسه مرة واحدة
@@ -658,9 +786,14 @@ function employeeLoginSite(q,pair){
   browserReason:choice.reason,taskHint:q});
  store.set('browserJobs',jobs);
  setEmployeeSession(host,name,'مستني موافقتك على تسجيل الدخول');
- if(!workerCfg())
-  return reply('جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' يا صاحبي، بس جهاز الكلود مش مربوط فمش هيقدر يفتح متصفحه. اربطه من ➕ ← 🖥️ جهاز الكلود، وحط EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD في متغيراته السرية، وبعدين قولي «وافق على مهمة المتصفح».',pair);
- return reply('جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' على جهاز الكلود يا صاحبي 🧑‍💼\n'+browserChoiceLine(choice)+'\nقولي «وافق على مهمة المتصفح» وأنفذ: يفتح الموقع ببروفايل المتصفح ده الدائم ويسجل دخوله بحساب العمل، ويقف لو ظهر CAPTCHA أو تحقق. كلمة السر من متغيراتك السرية، مش من الشات.',pair);}
+ return taskReply('Gemini بيخطط مهمة الموظف',['العقل بيحط الخطوات والقيود','الموظف يستنى موافقتك للتنفيذ'],async()=>{
+  const planned=await geminiPlan('تسجيل دخول الموظف بحساب عمله في '+name+' '+url);
+  const jobs2=store.get('browserJobs',[]);
+  if(jobs2.length&&planned)jobs2[jobs2.length-1].plan=planned.plan;
+  store.set('browserJobs',jobs2);
+  if(!workerCfg())
+   return 'جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' يا صاحبي، بس جهاز الكلود مش مربوط فمش هيقدر يفتح متصفحه. اربطه من ➕ ← 🖥️ جهاز الكلود، وحط EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD في متغيراته السرية، وبعدين قولي «وافق على مهمة المتصفح».\n'+planText(planned);
+  return 'جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' على جهاز الكلود يا صاحبي 🧑‍💼\n'+browserChoiceLine(choice)+'\n'+planText(planned)+'\nقولي «وافق على مهمة المتصفح» والموظف ينفّذ خطة Gemini: يفتح الموقع ببروفايله الدائم ويسجل دخوله بحساب العمل، ويقف لو ظهر CAPTCHA أو تحقق. كلمة السر من متغيراتك السرية، مش من الشات.';},pair);}
 
 /* المستشار أولًا: خطة تنفيذ من المستشار + تعلم، بدل رد عام أو قالب */
 async function advisorPlan(q,context){
@@ -1417,7 +1550,7 @@ async function workerTool(name,args,ms){
                             task_hint:args[6]||''}:
      name==='workflow_run'?{name:args[0],payload:JSON.parse(args[1]||'{}')}:
      name==='n8n_webhook'?{path:args[0],payload:JSON.parse(args[1]||'{}')}:
-     name==='mcp'?{connector:'canva',action:args[0],code:args[1]||'',brief:args[2]||''}:{};
+     name==='mcp'?{action:args[0],code:args[1]||'',brief:args[2]||'',connector:args[3]||'canva',name:args[4]||'',endpoint:args[5]||'',tool:args[6]||'',arguments:JSON.parse(args[7]||'{}'),approved:!!args[8]}:{};
     opts.headers['Content-Type']='application/json';
     opts.body=JSON.stringify(body);}
    else{const fd=new FormData();
@@ -1473,17 +1606,19 @@ function n8nRunReply(q,pair){
   if(!workerCfg())return reply('اربط جهاز الكلود الأول يا صاحبي من ➕ ← 🖥️، والأتمتة المدمجة تشتغل عليه مجانًا من غير Docker.\n'+n8nGuide(),pair);
   const pm2=q.match(/n8n\s+([a-z0-9][a-z0-9\-_\/]*)/i);
   const name=(pm2&&!/^https?$/i.test(pm2[1]))?pm2[1]:'assistant';
-  return taskReply('بيشغّل سير العمل على جهاز الكلود',['بيصحّي جهاز الكلود لو نايم','بينفّذ سير العمل: '+name,'بيستنى النتيجة'],async()=>{
+  return taskReply('بيشغّل سير العمل على جهاز الكلود',['Gemini بيخطط الأتمتة','بيصحّي جهاز الكلود لو نايم','بينفّذ سير العمل: '+name,'بيستنى النتيجة'],async()=>{
+   const planned=await geminiPlan('تشغيل سير عمل أتمتة n8n: '+q);
    let res;try{res=await workerTool('n8n_webhook',[name,JSON.stringify({source:'assistant-chat',message:q,path:name,at:new Date().toISOString()})],180000);}
    catch(e){res=await workerTool('workflow_run',['assistant',JSON.stringify({source:'assistant-chat',message:q,path:name,at:new Date().toISOString()})],180000);
     if(res.json)res.json.note='n8n الحقيقي ما ردش المرة دي، فنفّذت بالمدمج على جهاز الكلود يا صاحبي 🔀';}
    const j=res.json||{};
-   return 'نتيجة سير العمل يا صاحبي 🔀 ('+name+(j.engine?' — '+j.engine:'')+'):\n'+
+   return planText(planned)+'\nنتيجة سير العمل يا صاحبي 🔀 ('+name+(j.engine?' — '+j.engine:'')+'):\n'+
     String(j.message||JSON.stringify(j.result||j,null,2)).slice(0,3000)+
     (j.note?'\n'+j.note:'');},pair);}
  const pm=q.match(/n8n\s+([a-z0-9][a-z0-9\-_\/]*)/i);
  const path=(pm&&!/^https?$/i.test(pm[1]))?pm[1]:cfg.path;
- return taskReply('بيشغّل سير عمل n8n',['بيصحّي n8n لو نايم','بينادي الـ Webhook: '+path,'بيستنى النتيجة'],async()=>{
+ return taskReply('بيشغّل سير عمل n8n',['Gemini بيخطط الأتمتة','بيصحّي n8n لو نايم','بينادي الـ Webhook: '+path,'بيستنى النتيجة'],async()=>{
+  const planned=await geminiPlan('تشغيل سير عمل أتمتة n8n خارجي: '+q);
   const headers={'Content-Type':'application/json'};
   if(cfg.secret)headers['x-n8n-secret']=cfg.secret;
   let r;try{r=await fetchT(cfg.url+'/webhook/'+path,{method:'POST',headers,
@@ -1504,7 +1639,7 @@ function n8nRunReply(q,pair){
   try{const j=JSON.parse(text);
    out=(j&&(j.message||j.text||j.result))?String(j.message||j.text||j.result):
     JSON.stringify(j,null,2);}catch(e){}
-  return 'نتيجة سير عمل n8n يا صاحبي 🔀 ('+path+'):\n'+(out||'خلص من غير ما يرجع كلام.').slice(0,3000);},pair);}
+  return planText(planned)+'\nنتيجة سير عمل n8n يا صاحبي 🔀 ('+path+'):\n'+(out||'خلص من غير ما يرجع كلام.').slice(0,3000);},pair);}
 async function n8nHealth(){const cfg=n8nCfg();if(!cfg)return null;
  const t0=Date.now();
  for(const path of ['/healthz','/']){
@@ -1973,6 +2108,7 @@ async function process(q,pair,p){
  {const n8=n8nCommand(q,pair);if(n8)return n8;}
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
+ {const ir=interestsReply(q,pair);if(ir)return ir;}
  {const mc=mcpCommand(q,pair);if(mc)return mc;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
  if(/^(تم الربط|خلصت الربط|دخلت خلاص|سجلت دخول|تم تسجيل الدخول)/.test(normQ(q))){const d=markConnectorDone(q,pair);if(d)return d;}
@@ -1991,14 +2127,21 @@ async function process(q,pair,p){
    browser:choice.browser,browserLabel:choice.label,
    browserReason:choice.reason,taskHint:q};
   jobs.push(job);store.set('browserJobs',jobs);
-  return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\n'+browserChoiceLine(choice)+'\nالخطوات: أفتح الموقع على جهاز الكلود، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».',pair);}
+  return taskReply('Gemini بيخطط مهمة المتصفح',['العقل بيحط الخطوات والقيود'],async()=>{
+   const planned=await geminiPlan(q);
+   const jobs2=store.get('browserJobs',[]);
+   if(jobs2.length&&planned)jobs2[jobs2.length-1].plan=planned.plan;
+   store.set('browserJobs',jobs2);
+   return 'جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\n'+browserChoiceLine(choice)+'\n'+planText(planned)+'\nالموظف ينفّذ الخطة بس، ويقف عند الدخول أو التحقق، والإرسال أو النشر أو الدفع أو المسح بموافقتك الصريحة. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».';},pair);}
  if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);
   let ji=-1;for(let i=jobs.length-1;i>=0;i--)if(/مستن|جاهز/.test(jobs[i].status||'')){ji=i;break;}
   const j=ji>=0?jobs[ji]:null;
   if(!j)return reply('مفيش مهمة متصفح مستنية موافقتك يا صاحبي. قولي «سجل دخول الموظف فى كانفا» الأول وأجهزها لك.',pair);
   j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);
   const url=(j.goal.match(/https?:\/\/[^\s]+/)||[])[0];
-  if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['بيفتح الموقع','بينفذ الخطوات المعتمدة','بيصور النتيجة'],async()=>{
+  if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['Gemini بيخطط لو لسه','بيفتح الموقع','بينفذ خطة العقل بس','بيصور النتيجة'],async()=>{
+   let planned=j.plan?{plan:j.plan,brain:'Gemini'}:await geminiPlan(j.goal||j.taskHint||'مهمة متصفح');
+   if(planned&&!j.plan){j.plan=planned.plan;store.set('browserJobs',jobs);}
    const steps=JSON.stringify(j.employeeLogin?[]:[{action:'scroll',amount:800}]);
    const choice=j.browser?{browser:j.browser,label:j.browserLabel||j.browser,
     reason:j.browserReason||''}:chooseBrowser(url,j.taskHint||j.goal,!!j.employeeLogin);
@@ -2014,7 +2157,7 @@ async function process(q,pair,p){
    const sessionLine='\nحالة الجلسة: '+sessionStatusAr(res.session_status)+(res.session_status==='logged_in'?' ✅ الجلسة محفوظة في بروفايل الموظف على جهاز الكلود.':' ⏸️ الصورة اللي تحت دي اللي الموظف شايفها فعلًا، ومش هقول مسجل دخوله من غير دليل.');
    const browserLine='\n🌐 المتصفح: '+(res.browser_label||choice.label)+' — '+(res.browser_reason||choice.reason)+
     '\nمانع الإعلانات: '+(res.adblock_status||'uBlock Origin');
-   return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):'+browserLine+sessionLine+'\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
+   return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):'+browserLine+sessionLine+'\n'+planText(planned)+'\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
   return reply('وافقت يا صاحبي، بس المهمة لسه ما اتنفذتش: '+(workerCfg()?'مفيش رابط موقع في المهمة.':'جهاز الكلود مش مربوط من ➕ ← 🖥️.')+
    '\nحالة الجلسة: لسه ما بدأتش، والمهمة محفوظة مستنية. أول ما تربط جهاز الكلود قولي «وافق على مهمة المتصفح» وأنفذها وأقولك حالة الجلسة.',pair);}
  if(/الغي مهمة المتصفح|إلغاء مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);jobs.pop();store.set('browserJobs',jobs);

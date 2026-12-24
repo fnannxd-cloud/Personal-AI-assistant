@@ -1376,6 +1376,105 @@ MCP_CONNECTORS = {
 _MCP_FILE = TMP / "mcp-connectors.json"
 _MCP_PENDING = {}
 
+# موصلات عامة لأي موقع عنده خادم MCP رسمي: المستخدم يضيفه برابطه من
+# الشات («ضيف موصل MCP اسمه كذا رابطه https://...»)، فيتسجل هنا ويشتغل
+# بنفس اكتشاف OAuth/DCR وPKCE والأدوات. شرط أساسي: الموقع نفسه يكون
+# موفّر خادم MCP رسمي وموافق على عملاء MCP (OAuth) — لو الموقع ما عندوش
+# MCP رسمي، البديل موظف المتصفح بحساب العمل. لا شراكة خاصة مطلوبة مننا،
+# لكن موافقة الخدمة نفسها (تسجيل العميل/رابط الرجوع) قرارها هي.
+_MCP_BLOCKED_HOSTS = ("chatgpt.com", "chat.openai.com", "gemini.google.com",
+                      "aistudio.google.com", "web.whatsapp.com", "claude.ai")
+
+
+def _mcp_registry():
+    """كل الموصلات: المدمجة (Canva) + اللي ضافها المستخدم برابطها."""
+    reg = {k: dict(v, builtin=True) for k, v in MCP_CONNECTORS.items()}
+    for key, rec in (_mcp_load().get("_registry") or {}).items():
+        if key not in reg and isinstance(rec, dict) and rec.get("endpoint"):
+            reg[key] = {"name": rec.get("name") or key,
+                        "endpoint": rec["endpoint"],
+                        "scopes": rec.get("scopes") or "",
+                        "env_access": "MCP_" + key.upper() + "_ACCESS_TOKEN",
+                        "env_refresh": "MCP_" + key.upper() + "_REFRESH_TOKEN",
+                        "builtin": False}
+    return reg
+
+
+def _mcp_conn(key):
+    reg = _mcp_registry()
+    if key not in reg:
+        raise HTTPException(404, "موصل MCP «" + key + "» مش معروف يا صاحبي، "
+                                 "ضيفه الأول بـ«ضيف موصل MCP اسمه كذا رابطه كذا».")
+    return reg[key]
+
+
+def _mcp_slug(name, endpoint):
+    slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    if not slug:
+        host = _urlparse.urlparse(endpoint).hostname or "mcp"
+        slug = re.sub(r"[^a-z0-9]+", "-", host.split(".")[0].lower()).strip("-")
+    return slug or "mcp"
+
+
+def mcp_add(name, endpoint, scopes=""):
+    """إضافة خادم MCP رسمي برابطه. https بس، وممنوع مواقع AI/واتساب
+    والعناوين الداخلية (حماية من SSRF)."""
+    endpoint = (endpoint or "").strip()
+    parsed = _urlparse.urlparse(endpoint)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host:
+        raise HTTPException(400, "رابط خادم MCP لازم يكون https كامل يا صاحبي، "
+                                 "زي https://mcp.example.com/mcp")
+    if host in ("localhost",) or re.match(
+            r"^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)", host):
+        raise HTTPException(400, "العنوان ده داخلي ومش هينفع موصل MCP يا صاحبي")
+    if any(host == b or host.endswith("." + b) for b in _MCP_BLOCKED_HOSTS):
+        raise HTTPException(403, "الموقع ده ما ينفعش يبقى موصل MCP عندنا يا صاحبي "
+                                 "(ذكاء اصطناعي/واتساب شخصي معمولين للإنسان)")
+    key = _mcp_slug(name, endpoint)
+    data = _mcp_load()
+    reg = data.setdefault("_registry", {})
+    if key in MCP_CONNECTORS or key in reg:
+        raise HTTPException(409, "موصل MCP «" + key + "» موجود أصلًا يا صاحبي، "
+                                 "قولي «اربط موصل " + key + "» أو امسحه الأول.")
+    reg[key] = {"name": (name or key).strip(), "endpoint": endpoint,
+                "scopes": (scopes or "").strip(),
+                "added_at": _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())}
+    _mcp_save(data)
+    return {"ok": True, "connector": key, "name": reg[key]["name"],
+            "endpoint": endpoint,
+            "note": "ضفت موصل MCP «" + reg[key]["name"] + "» يا صاحبي 🔌 "
+                    "قولي «اربط موصل " + key + "» وأفتح لك موافقة OAuth "
+                    "من الموقع نفسه. لو الموقع ما عندوش MCP رسمي أو رفض "
+                    "تسجيل العميل، البديل موظف المتصفح بحساب العمل."}
+
+
+def mcp_remove(key):
+    if key in MCP_CONNECTORS:
+        raise HTTPException(400, "موصل «" + key + "» مدمج ومش بيتمسح يا صاحبي، "
+                                 "افصله بس بـ«افصل " + key + " الرسمي».")
+    data = _mcp_load()
+    reg = data.get("_registry") or {}
+    if key not in reg:
+        raise HTTPException(404, "موصل MCP «" + key + "» مش موجود يا صاحبي")
+    reg.pop(key, None)
+    data.pop(key, None)
+    _mcp_save(data)
+    return {"ok": True, "removed": key,
+            "note": "مسحت موصل MCP «" + key + "» وتوكنه من الجهاز يا صاحبي."}
+
+
+def mcp_list():
+    out = []
+    for key in _mcp_registry():
+        st = mcp_status(key)
+        out.append({"connector": key, "name": st["name"],
+                    "endpoint": st["endpoint"], "connected": st["connected"],
+                    "builtin": key in MCP_CONNECTORS})
+    return {"ok": True, "connectors": out,
+            "note": "ضيف أي موقع عنده خادم MCP رسمي بـ«ضيف موصل MCP اسمه "
+                    "كذا رابطه https://...» يا صاحبي."}
+
 
 def _mcp_load():
     try:
@@ -1448,7 +1547,7 @@ def _mcp_discover(conn):
 
 
 def _mcp_tokens(key):
-    conn = MCP_CONNECTORS[key]
+    conn = _mcp_conn(key)
     saved = _mcp_load().get(key, {})
     access = os.environ.get(conn["env_access"], "") or saved.get("access_token", "")
     refresh = os.environ.get(conn["env_refresh"], "") or saved.get("refresh_token", "")
@@ -1456,9 +1555,7 @@ def _mcp_tokens(key):
 
 
 def mcp_status(key="canva"):
-    if key not in MCP_CONNECTORS:
-        raise HTTPException(404, "موصل MCP «" + key + "» مش معروف يا صاحبي")
-    conn = MCP_CONNECTORS[key]
+    conn = _mcp_conn(key)
     access, refresh, saved = _mcp_tokens(key)
     return {"ok": True, "connector": key, "name": conn["name"],
             "endpoint": conn["endpoint"],
@@ -1472,15 +1569,13 @@ def mcp_status(key="canva"):
                         else "تخزين جهاز الكلود المؤقت (بيضيع مع إعادة التشغيل، "
                              "الدائم مكانه الأسرار).")
                      if access or refresh else
-                     "مش مربوط لسه يا صاحبي. قولي «اربط كانفا الرسمي» "
-                     "وأفتح لك موافقة OAuth في متصفحك، والبديل المدمج شغال.")}
+                     "مش مربوط لسه يا صاحبي. قولي «اربط موصل " + key + "» "
+                     "وأفتح لك موافقة OAuth من الموقع نفسه في متصفحك.")}
 
 
 def mcp_connect_start(key="canva", redirect_uri=""):
     """بدء ربط OAuth: تسجيل عميل ديناميكي + PKCE + رابط موافقة للمتصفح."""
-    if key not in MCP_CONNECTORS:
-        raise HTTPException(404, "موصل MCP «" + key + "» مش معروف يا صاحبي")
-    conn = MCP_CONNECTORS[key]
+    conn = _mcp_conn(key)
     redirect = (redirect_uri or os.environ.get("MCP_REDIRECT_URI", "")
                 or "https://fnannxd-cloud.github.io/Personal-AI-assistant/")
     disc = _mcp_discover(conn)
@@ -1493,7 +1588,7 @@ def mcp_connect_start(key="canva", redirect_uri=""):
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
             "token_endpoint_auth_method": "none",
-            "scope": conn["scopes"],
+            **({"scope": conn["scopes"]} if conn.get("scopes") else {}),
         }, timeout=30)
         if status not in (200, 201):
             raise HTTPException(502, "تسجيل عميل MCP عند " + conn["name"]
@@ -1515,7 +1610,8 @@ def mcp_connect_start(key="canva", redirect_uri=""):
                            "client_id": client_id, "redirect": redirect,
                            "token_url": disc["token"], "at": _time.time()}
     params = {"response_type": "code", "client_id": client_id,
-              "redirect_uri": redirect, "scope": conn["scopes"],
+              "redirect_uri": redirect,
+              **({"scope": conn["scopes"]} if conn.get("scopes") else {}),
               "state": state, "code_challenge": challenge,
               "code_challenge_method": "S256",
               "resource": conn["endpoint"]}
@@ -1540,7 +1636,7 @@ def mcp_connect_finish(code_or_url, state=""):
         pending = _MCP_PENDING.pop(next(iter(_MCP_PENDING)))
     if not code or pending is None:
         raise HTTPException(400, "كود الربط أو حالته مش مظبوطة يا صاحبي، "
-                                 "ابدأ الربط من الأول بـ«اربط كانفا الرسمي».")
+                                 "ابدأ الربط من الأول بـ«اربط موصل كذا».")
     status, _, body = _mcp_http(pending["token_url"], {
         "grant_type": "authorization_code", "code": code,
         "redirect_uri": pending["redirect"],
@@ -1563,11 +1659,11 @@ def mcp_connect_finish(code_or_url, state=""):
             "note": "اتربط رسميًا يا صاحبي ✅ التوكن محفوظ على جهاز الكلود "
                     "مش في الشات. التخزين مؤقت على الاستضافة المجانية، "
                     "فلو عايزه دائم حط التوكن المتجدد في أسرار الجهاز "
-                    "(CANVA_MCP_REFRESH_TOKEN) بنفسك."}
+                    "بنفسك (" + _mcp_conn(pending["key"])["env_refresh"] + ")."}
 
 
 def _mcp_refresh(key):
-    conn = MCP_CONNECTORS[key]
+    conn = _mcp_conn(key)
     _, refresh, saved = _mcp_tokens(key)
     if not refresh:
         return ""
@@ -1611,9 +1707,7 @@ def _mcp_parse_rpc(body):
 
 def mcp_call(key, method, params=None, timeout=120):
     """نداء JSON-RPC واحد على خادم MCP الرسمي مع جلسة وتجديد توكن."""
-    if key not in MCP_CONNECTORS:
-        raise HTTPException(404, "موصل MCP «" + key + "» مش معروف يا صاحبي")
-    conn = MCP_CONNECTORS[key]
+    conn = _mcp_conn(key)
     access, _, saved = _mcp_tokens(key)
     if saved.get("expires_at") and _time.time() > saved["expires_at"] - 60:
         access = _mcp_refresh(key) or access
@@ -1621,7 +1715,7 @@ def mcp_call(key, method, params=None, timeout=120):
         access = _mcp_refresh(key)
     if not access:
         raise HTTPException(401, conn["name"] + " الرسمي مش مربوط يا صاحبي، "
-                                 "قولي «اربط كانفا الرسمي» الأول.")
+                                 "قولي «اربط موصل " + key + "» الأول.")
     session = saved.get("session_id", "")
 
     def rpc(mid, meth, prm, sid):
@@ -1745,12 +1839,40 @@ def canva_mcp_design(brief, export_format="png"):
             "export_url": exported, "text": text[:1500]}
 
 
+def mcp_tool_call(key, tool, arguments=None, approved=False):
+    """نداء أداة MCP رسمية بعد موافقة صريحة من المستخدم في الشات.
+    Gemini بيخطط، الموظف بينفّذ الأداة دي بس، والموافقة شرط مكتوب."""
+    if not approved:
+        raise HTTPException(403, "نداء أداة MCP محتاج موافقتك الصريحة الأول "
+                                 "يا صاحبي، دي من قيود الموظف المكتوبة.")
+    if not (tool or "").strip():
+        raise HTTPException(400, "اسم أداة MCP فاضي يا صاحبي")
+    known = [t["name"] for t in mcp_tools(key)["tools"]]
+    if tool not in known:
+        raise HTTPException(404, "أداة «" + tool + "» مش في أدوات "
+                            + _mcp_conn(key)["name"] + " الرسمية يا صاحبي، "
+                            "المتاح: " + "، ".join(known[:15]))
+    result = mcp_call(key, "tools/call",
+                      {"name": tool, "arguments": arguments or {}},
+                      timeout=300)
+    return {"ok": True, "connector": key, "tool": tool,
+            "text": _mcp_tool_text(result)[:4000],
+            "result": result.get("structuredContent") or {}}
+
+
 class McpReq(BaseModel):
     connector: str = "canva"
-    action: str = "status"  # status|connect_start|connect_finish|tools|design|disconnect
+    # list|add|remove|status|connect_start|connect_finish|tools|call|design|disconnect
+    action: str = "status"
     code: str = ""
     brief: str = ""
     redirect_uri: str = ""
+    name: str = ""
+    endpoint: str = ""
+    scopes: str = ""
+    tool: str = ""
+    arguments: dict = {}
+    approved: bool = False
 
 
 @app.post("/mcp")
@@ -1758,6 +1880,12 @@ def mcp_api(req: McpReq, x_worker_token: str | None = Header(None),
             authorization: str | None = Header(None)):
     auth(x_worker_token, authorization)
     key = (req.connector or "canva").strip().lower()
+    if req.action == "list":
+        return mcp_list()
+    if req.action == "add":
+        return mcp_add(req.name, req.endpoint, req.scopes)
+    if req.action == "remove":
+        return mcp_remove(key)
     if req.action == "status":
         return mcp_status(key)
     if req.action == "connect_start":
@@ -1766,11 +1894,17 @@ def mcp_api(req: McpReq, x_worker_token: str | None = Header(None),
         return mcp_connect_finish(req.code)
     if req.action == "tools":
         return mcp_tools(key)
+    if req.action == "call":
+        return mcp_tool_call(key, req.tool, req.arguments, req.approved)
     if req.action == "design":
         if key != "canva":
             raise HTTPException(400, "التصميم الرسمي متاح لـ Canva بس دلوقتي يا صاحبي")
+        if not req.approved:
+            raise HTTPException(403, "إنشاء تصميم Canva الرسمي محتاج موافقتك "
+                                     "الصريحة الأول يا صاحبي")
         return canva_mcp_design(req.brief)
     if req.action == "disconnect":
+        _mcp_conn(key)
         data = _mcp_load()
         data.pop(key, None)
         _mcp_save(data)
@@ -1958,12 +2092,18 @@ def gr_n8n_status(token):
     return json.dumps(ensure_n8n(), ensure_ascii=False)
 
 
-def gr_mcp(token, action="status", code="", brief=""):
+def gr_mcp(token, action="status", code="", brief="", connector="canva",
+           name="", endpoint="", tool="", arguments_json="{}",
+           approved=False):
     _gr_check(token)
     import gradio as gr
     try:
-        result = mcp_api(McpReq(action=action or "status", code=code or "",
-                                brief=brief or ""), x_worker_token=token)
+        result = mcp_api(McpReq(
+            connector=connector or "canva", action=action or "status",
+            code=code or "", brief=brief or "", name=name or "",
+            endpoint=endpoint or "", tool=tool or "",
+            arguments=json.loads(arguments_json or "{}"),
+            approved=bool(approved)), x_worker_token=token)
     except HTTPException as e:
         raise gr.Error(str(e.detail))
     return json.dumps(result, ensure_ascii=False)
@@ -2066,13 +2206,25 @@ def build_demo():
                 api_name="n8n_status")
         with gr.Tab("موصلات MCP رسمية"):
             mcp_action = gr.Radio(
-                ["status", "connect_start", "connect_finish", "tools",
-                 "design", "disconnect"], value="status", label="الأكشن")
+                ["list", "add", "remove", "status", "connect_start",
+                 "connect_finish", "tools", "call", "design", "disconnect"],
+                value="list", label="الأكشن")
             mcp_code = gr.Textbox(label="كود/رابط رجوع OAuth (لإكمال الربط)")
             mcp_brief = gr.Textbox(label="وصف التصميم (لأكشن design)", lines=3)
+            mcp_connector = gr.Textbox(value="canva", label="اسم الموصل (key)")
+            mcp_name = gr.Textbox(label="اسم موصل جديد (لأكشن add)")
+            mcp_endpoint = gr.Textbox(
+                label="رابط خادم MCP الرسمي https (لأكشن add)")
+            mcp_tool = gr.Textbox(label="اسم الأداة (لأكشن call)")
+            mcp_args = gr.Textbox(value="{}", label="مدخلات الأداة JSON")
+            mcp_approved = gr.Checkbox(
+                label="موافق على نداء الأداة/إنشاء التصميم")
             mcp_out = gr.Textbox(label="النتيجة JSON", lines=10)
             gr.Button("نفّذ").click(
-                gr_mcp, inputs=[token, mcp_action, mcp_code, mcp_brief],
+                gr_mcp,
+                inputs=[token, mcp_action, mcp_code, mcp_brief, mcp_connector,
+                        mcp_name, mcp_endpoint, mcp_tool, mcp_args,
+                        mcp_approved],
                 outputs=[mcp_out], api_name="mcp")
     return demo
 
