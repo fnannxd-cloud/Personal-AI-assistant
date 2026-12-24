@@ -27,7 +27,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 #attachHint{max-width:820px;margin:0 auto 6px;font-size:14px;color:#0b6e5d;display:none}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -344,6 +344,127 @@ async function replyLearned(entry,q,pair){
  if(entry.answer)return reply(entry.answer,pair);
  return null;}
 
+
+/* ---------- الأخطبوط: أذرع أدوات معلنة + موصلات مواقع + مستشار أولًا ----------
+   المساعد جسمه أدوات (أوفيس/صور/فيديو/صوت/بحث/مواقع/عقارات/جدولة)،
+   والمستشار Gemini مربوط مكانه: أي شك أو فشل أو قالب عام يرجع له
+   يخطط وينفذ المحتوى، والمساعد ينفذ الأداة ويسجل إزاي اتعملت. */
+function toolArms(){
+ const cloud=!!store.get('cloud',{}).url,worker=!!workerCfg(),advisor=advisorConnected();
+ const sites=connectorList().filter(c=>c.status==='مربوط').length;
+ return [
+  {id:'office',name:'📄 ذراع الأوفيس',status:'جاهز',detail:'ورد/إكسيل/بوربوينت/PDF: أنماط وفهرس وهيدر وفوتر وإطار وألوان، جداول وفلاتر ومعادلات وتنسيق شرطي، عروض بثيم وجدول ورسم وملاحظات'},
+  {id:'images',name:'🖼️ ذراع الصور',status:worker?'مربوط بجهاز الكلود':'جاهز محليًا',detail:'تحسين جودة، تغيير خلفية بقص دقيق، قص وكتابة على الصورة'},
+  {id:'video',name:'🎬 ذراع الفيديو والمونتاج',status:worker?'مربوط بجهاز الكلود':'يحتاج جهاز الكلود',detail:'تفريغ كامل بالتوقيتات، قص وتجميع ونص وترجمة، تحليل رابط فيديو'},
+  {id:'audio',name:'🎙️ ذراع الصوت',status:worker?'مربوط بجهاز الكلود':'جاهز بصوت المتصفح',detail:'تعليق صوتي عربي، تسجيل ريكورد، تعلم النطق واللهجة'},
+  {id:'search',name:'🔎 ذراع البحث',status:'جاهز',detail:'بحث وأخبار وأسعار وطقس لحظيًا بالمصدر، والوقت والتاريخ من النت'},
+  {id:'sites',name:'🔗 ذراع المواقع',status:sites?('مربوط '+sites+' موقع'):'جاهز للربط',detail:'موصلات مواقع (Canva وغيره): إنت تسجل دخولك بنفسك، وأنا أشتغل بموافقتك وأقف عند الدخول والتحقق'},
+  {id:'realestate',name:'🏢 ذراع العقارات',status:store.get('reData','')?'مربوط بداتا إعلانات':'جاهز',detail:'فرز وترتيب إعلانات، كتابة إعلان، استشارة قانونية عامة'},
+  {id:'schedule',name:'⏰ ذراع الجدولة',status:cloud?'مربوط بالسيرفر السحابي':'يحتاج السيرفر السحابي',detail:'شغل مجدول يتنفذ في معاده حتى والجهاز مقفول'},
+  {id:'advisor',name:'🧠 المستشار',status:advisor?'مربوط':'مش مربوط',detail:'Gemini وغيره: فهم وتخطيط وكتابة وتحليل، وأي حاجة أقف فيها يرجع له ويعلمني'}];}
+function armsText(){return toolArms().map(a=>a.name+' — '+a.status+': '+a.detail).join('\n');}
+
+/* موصلات المواقع: المستخدم يسجل دخوله بنفسه في تبويب جديد،
+   ما بنطلبش ولا بنحفظ كلمات سر أبدًا، والحالة والصلاحيات بس اللي بتتحفظ */
+const BLOCKED_SITE_HOSTS=['chatgpt.com','chat.openai.com','gemini.google.com','aistudio.google.com','web.whatsapp.com','claude.ai'];
+const SITE_PRESETS=[
+ {name:'Canva',aliases:['كانفا','canva','كانفه'],url:'https://www.canva.com/'},
+ {name:'Google Drive',aliases:['جوجل درايف','google drive','درايف'],url:'https://drive.google.com/'},
+ {name:'YouTube',aliases:['يوتيوب','youtube'],url:'https://www.youtube.com/'},
+ {name:'Notion',aliases:['نوشن','notion'],url:'https://www.notion.so/'},
+ {name:'Facebook',aliases:['فيسبوك','facebook'],url:'https://www.facebook.com/'},
+ {name:'Instagram',aliases:['انستجرام','انستغرام','instagram'],url:'https://www.instagram.com/'}];
+function connectorList(){return store.get('connectors',[]);}
+function siteHost(url){try{return new URL(url).hostname.replace(/^www\./,'');}catch(e){return '';}}
+function isBlockedSite(url){const h=siteHost(url);
+ return BLOCKED_SITE_HOSTS.some(b=>h===b||h.endsWith('.'+b));}
+function saveConnector(rec){
+ const list=connectorList();const i=list.findIndex(c=>c.host===rec.host);
+ if(i>=0)list[i]=Object.assign({},list[i],rec);else list.push(rec);
+ store.set('connectors',list);
+ if(store.get('cloud',{}).url)
+  cloudCall('saveConnector',{connector:rec}).then(r=>{
+   if(!r)cloudCall('remember',{text:'موصل موقع: '+rec.name+' '+rec.url+' الحالة: '+rec.status+' الصلاحيات: '+(rec.permissions||[]).join('، ')});
+  });
+ return rec;}
+function parseConnectRequest(q){
+ const n=normQ(q);
+ if(!/(اربط|اربطني|وصلني|وصل|ربط|connect)/.test(n))return null;
+ if(/اربط api|اربط مستشار|اربط مخ|اربط السيرفر|اربط جهاز/.test(n))return null;
+ const urlM=q.match(/https?:\/\/[^\s]+/);
+ const preset=SITE_PRESETS.find(p=>p.aliases.some(a=>n.includes(normQ(a))));
+ if(!urlM&&!preset&&!/موقع|سايت|site/.test(n))return null;
+ let url=urlM?urlM[0].replace(/[،.]+$/,''):(preset?preset.url:'');
+ let name=preset?preset.name:'';
+ if(url&&!name)name=siteHost(url);
+ if(!url){ /* اسم موقع مكتوب من غير رابط معروف */
+  const m=n.match(/(?:موقع|سايت)\s+([^\s]+(?:\s+[^\s]+)?)/);
+  name=m?m[1].trim():'';}
+ const full=/صلاحيات كامله|صلاحيه كامله|كل الصلاحيات|استخدمه بالكامل/.test(n);
+ return {name,url,permissions:full
+  ?['فتح وقراءة','بحث','تعبئة نماذج','إرسال/نشر/دفع/مسح بموافقة صريحة كل مرة']
+  :['فتح وقراءة','بحث','تعبئة نماذج بموافقة','إرسال/نشر/دفع/مسح بموافقة صريحة']};}
+function connectSite(q,pair){
+ const req=parseConnectRequest(q);if(!req)return null;
+ if(!req.url)return reply('تمام يا صاحبي، ابعتلي رابط الموقع نفسه (يبدأ بـ https) وأنا أفتح لك صفحة دخوله تدخل بنفسك، وبعدها أربطه عندي.',pair);
+ if(isBlockedSite(req.url))
+  return reply('الموقع ده ما ينفعش أربطه ولا أتمته يا صاحبي، دي مواقع معمولة للإنسان يستخدمها بنفسه (ذكاء اصطناعي وواتساب الشخصي). أقدر أربط لك مواقع شغل زي Canva وغيرها، والمستشار الرسمي مربوط عندي أصلًا.',pair);
+ const rec=saveConnector({name:req.name,url:req.url,host:siteHost(req.url),
+  permissions:req.permissions,status:'مستني تسجيل دخولك',
+  created:new Date().toISOString(),lastOpened:new Date().toISOString()});
+ let opened=null;try{opened=window.open(req.url,'_blank','noopener');}catch(e){}
+ const card=document.createElement('div');card.className='card';
+ card.innerHTML='<b>🔗 '+esc(rec.name)+'</b><br>'+esc(rec.url)+'<br>الصلاحيات: '+esc(rec.permissions.join('، '))+'<br>';
+ const a=document.createElement('a');a.href=req.url;a.target='_blank';a.rel='noopener';
+ a.textContent='افتح صفحة الدخول وسجل بنفسك';card.appendChild(a);
+ return reply({text:'فتحت لك '+rec.name+' في تبويب جديد يا صاحبي'+(opened?'':' (لو المتصفح منع الفتح دوس الزرار اللي تحت)')+
+  '.\nسجل دخولك بنفسك هناك — أنا ما بطلبش ولا بحفظ كلمة سرك أبدًا.\nأول ما تخلص ارجع قولي «تم الربط» وأعلّمه مربوط عندي، وبعدها أشتغل عليه بمهام متصفح بموافقتك، وأقف عند أي تسجيل دخول أو تحقق، والإرسال والنشر والدفع بموافقة صريحة كل مرة.',node:card},pair);}
+function connectorsReply(pair){
+ const list=connectorList();
+ const presetLines=SITE_PRESETS.map(p=>'• '+p.name+' — قولي «اربط مع '+p.name+'»').join('\n');
+ const mine=list.length?list.map((c,i)=>(i+1)+'. '+c.name+' ('+c.url+') — '+c.status+' — الصلاحيات: '+(c.permissions||[]).join('، ')).join('\n')
+  :'لسه ما ربطتش مواقع يا صاحبي.';
+ return reply('🔗 موصلات المواقع يا صاحبي:\n'+mine+
+  '\n\nجاهز للربط على طول:\n'+presetLines+
+  '\nأو ابعتلي رابط أي موقع وقولي «اربط مع الموقع ده»، أفتح لك صفحة دخوله تسجل بنفسك، وأحفظ الاتصال والصلاحيات عندي وفي السحابة. ما بحفظش كلمات سر، وبقف عند الدخول والتحقق، والإرسال والنشر والدفع بموافقتك الصريحة.',pair);}
+function markConnectorDone(q,pair){
+ const list=connectorList();if(!list.length)return null;
+ const n=normQ(q);
+ let rec=list.find(c=>n.includes(normQ(c.name)))||list[list.length-1];
+ rec=saveConnector(Object.assign({},rec,{status:'مربوط',connectedAt:new Date().toISOString()}));
+ return reply('تمام يا صاحبي، '+rec.name+' بقى مربوط عندي 🔗\nدلوقتي قولي عايز أعمل إيه عليه، وأنا أجهز مهمة متصفح بخطواتها وأستنى موافقتك قبل التنفيذ، وأقف لو الموقع طلب دخول أو تحقق.',pair);}
+
+/* المستشار أولًا: خطة تنفيذ من المستشار + تعلم، بدل رد عام أو قالب */
+async function advisorPlan(q,context){
+ if(!advisorConnected())return null;
+ const ids=INTENTS.map(i=>i.id).join(',');
+ const prompt='إنت المستشار المربوط مكان المساعد الشخصي. المساعد وقف في الطلب ده: «'+q+'»'+
+  (context?'\nالسياق: '+context:'')+
+  '\nافهم المقصد الأكيد وحط خطة تنفيذ بالأدوات المتاحة (أوفيس، صور، فيديو، صوت، بحث، مواقع، عقارات، جدولة) وارجع JSON بس:\\n'+
+  '{"meaning":"المقصود بالظبط","canonical":"صياغة واضحة قابلة للتنفيذ","intent":"واحدة من: greeting,question,'+ids+',browser,other","answer":"رد نهائي لو الطلب سؤال أو كلام، وإلا فاضي","steps":["خطوة تنفيذية"],"needs_live_update":false}'+
+  '\\nneeds_live_update true بس لو الإجابة بتتغير مع الوقت وساعتها answer فاضية.';
+ try{const t=await advisorText(prompt);if(!t)return null;
+  const m=t.match(/\{[\s\S]*\}/);if(!m)return null;
+  const j=JSON.parse(m[0]);
+  if(!j.meaning&&!j.canonical&&!j.answer)return null;
+  const rec=saveLearned({q,meaning:j.meaning||'',canonical:j.canonical||q,
+   intent:j.intent||'other',answer:j.answer||'',steps:j.steps||[],
+   needs_live_update:!!j.needs_live_update||needsLiveUpdate(q),source:'advisor-plan'});
+  return rec;}catch(e){return null;}}
+async function advisorFirstFallback(q,pair,context){
+ /* أي شك/فشل: المستشار يخطط، المساعد ينفذ الأداة، ويتسجل التعلم */
+ if(/"[^"]+"/.test(q))return null; /* تنفيذ حرفي ما يروحش للمستشار */
+ const plan=await advisorPlan(q,context);
+ if(plan){const done=await replyLearned(plan,q,pair);if(done)return done;
+  if(plan.answer)return reply(plan.answer,pair);}
+ const brain=await brainReply(q,pair);if(brain)return brain;
+ return null;}
+async function safeExecute(intent,q,pair){
+ try{const done=await executeIntent(intent,q,pair);if(done)return done;}
+ catch(e){/* التنفيذ وقع: المستشار يصلح الخطة بدل رسالة خطأ عامة */}
+ if(advisorConnected())return advisorFirstFallback(q,pair,'التنفيذ المحلي للنية '+intent+' ما كملش');
+ return null;}
+
 /* ---------- معرفة ذاتية: «بتعرف تعمل اي انت؟» ----------
    رد منظم بيعرف فيه إمكانياته هو، والمستشار بيضيف إيه، واتعلم إيه
    لحد دلوقتي فعليًا من دفتره، وحدوده بصراحة. إعادة التفكير بتغيّر
@@ -390,16 +511,18 @@ function selfKnowledgeAnswers(){
   'المجاني له حدود: حصص المستشارين وجهاز الكلود ممكن ينام، فالشغل التقيل الطويل بياخد وقته وبنكمل بالاحتياطي',
   'تحليل الشارت تعليمي مش نصيحة مالية، والاستشارة القانونية عامة مش بديل محامي'];
  const bullets=a=>a.map(x=>'• '+x).join('\n');
+ const armsLine='أذرعي (أدواتي) وحالة كل ذراع:\n'+armsText();
  return [
   'أعرف أعمل كتير يا صاحبي، وأقولك الحقيقة مرتبة:\n\n🙋 أنا بنفسي:\n'+bullets(mine)+
-  '\n\n🧠 المستشار (Gemini وغيره) بيضيف:\n'+bullets(advisorAdds)+
+  '\n\n🐙 '+armsLine+'\n\n🧠 المستشار (Gemini وغيره) بيضيف:\n'+bullets(advisorAdds)+
   '\n\n📚 اللي اتعلمته لحد دلوقتي:\n'+learnedLine+
   '\n\n⚠️ حدودي بصراحة:\n'+bullets(limits)+'\n\n'+status+'\nقولي طلبك على طول وأنا أنفذه.',
   'بص يا صاحبي، دي إمكانياتي على حقيقتها:\n\nأولًا شغلي أنا:\n'+bullets(mine)+
-  '\n\nثانيًا المستشار بيكمّلني في:\n'+bullets(advisorAdds)+
+  '\n\nثانيًا أذرعي وحالتها:\n'+armsText()+'\n\nوالمستشار بيكمّلني في:\n'+bullets(advisorAdds)+
   '\n\nثالثًا تعلمي لحد دلوقتي: '+learnedLine+
   '\n\nورابعًا حدودي اللي ما أقدرش أعدّيها:\n'+bullets(limits)+'\n\n'+status+' جرّب تطلب أي حاجة من دول.',
   'سؤال حلو يا صاحبي، ودي خريطتي كاملة:\n\n• اللي بعمله بنفسي: '+mine.join('؛ ')+'.\n'+
+  '• أذرعي: '+toolArms().map(a=>a.name+' ('+a.status+')').join('، ')+'.\n'+
   '• اللي المستشار بيضيفه: '+advisorAdds.join('؛ ')+'.\n'+
   '• اللي اتعلمته فعلًا: '+learnedLine+'\n'+
   '• حدودي بصراحة: '+limits.join('؛ ')+'.\n'+status];}
@@ -567,6 +690,15 @@ async function officeContent(q,topic,spec){
   if(lines.length)return {title:fallbackTitle,
    paras:[{h:'نبذة'},lines[0],{h:'أهم المعلومات'}].concat(lines.slice(1).map(l=>'• '+l)),
    table:null,source:'المصدر: نتائج بحث عن '+topic};}
+ if(advisorConnected()){ /* ممنوع قالب عام والمستشار مربوط: محاولة تانية بصيغة أبسط */
+  const t2=await advisorText('اكتب محتوى حقيقي غني عن: '+topic+(searchText?'\nواستخدم نتائج البحث دي كمصدر:\n'+searchText.slice(0,3000):'')+
+   '\nبالشكل ده بس، من غير JSON: كل قسم سطر يبدأ بـ ## وبعده عنوان، وتحته فقرات حقيقية. 4 أقسام على الأقل عن الموضوع نفسه، ممنوع كلام عام ينفع لأي موضوع.');
+  if(t2&&t2.includes('##')){const paras=[];
+   t2.split(/\n+/).map(x=>x.trim()).filter(Boolean).forEach(line=>{
+    if(line.startsWith('##'))paras.push({h:line.replace(/^#+\s*/,'')});
+    else if(!/ملف ورد|بايطار|الفسفوري/.test(normQ(line)))paras.push(line);});
+   if(paras.some(x=>typeof x==='string'&&x.length>40))
+    return {title:fallbackTitle,paras,table:null,source:searchText?'المصدر: بحث + المستشار عن '+topic:''};}}
  return {title:fallbackTitle,paras:[{h:'مقدمة'},topic+' موضوع يستاهل فهمًا منظمًا وتطبيقًا عمليًا، وفي هذا الملف نعرض أهم جوانبه بشكل مرتب وواضح.',
   {h:'أهم النقاط'},'• ابدأ بالأساسيات وافهم الصورة الكاملة قبل التفاصيل.','• طبّق خطوة خطوة وراجع النتيجة أولًا بأول.','• وثّق ما تتعلمه وعدّل خطتك حسب النتائج.',
   {h:'خطة عملية'},'قسّم الهدف إلى خطوات صغيرة قابلة للتنفيذ اليومي، وتابع تقدمك أسبوعيًا.',
@@ -586,7 +718,9 @@ async function makeDocx(title,paras,table,framed,opts){
   inner+='<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>'+
    paras.filter(p=>p&&p.h).map(p=>'<w:r><w:rPr><w:sz w:val="26"/></w:rPr><w:t xml:space="preserve">'+xmlEsc(p.h)+'   </w:t></w:r>').join('')+
    '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>';}
- paras.forEach(p=>{inner+=(p&&p.h)?P(p.h,{style:'Heading1',bold:true,sz:32,color:HC}):P(String(p),{color:BC});});
+ paras.forEach(p=>{if(p&&p.h)inner+=P(p.h,{style:'Heading1',bold:true,sz:32,color:HC});
+  else if(p&&p.h2)inner+=P(p.h2,{style:'Heading2',bold:true,sz:28,color:HC});
+  else inner+=P(String(p),{color:BC});});
  if(table&&table.length){
   inner+='<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>'+
    ['top','left','bottom','right','insideH','insideV'].map(x=>'<w:'+x+' w:val="single" w:sz="8" w:color="'+HC+'"/>').join('')+'</w:tblBorders></w:tblPr>';
@@ -609,6 +743,7 @@ async function makeDocx(title,paras,table,framed,opts){
   (opts.literal?'':'<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>صفحة </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>')+'</w:p></w:ftr>';
  const styles='<?xml version="1.0"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'+
   '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:bidi/></w:pPr><w:rPr><w:rFonts w:ascii="Calibri" w:cs="Calibri"/>'+(BC?'<w:color w:val="'+BC+'"/>':'')+'<w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>'+
+  '<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:bidi/><w:outlineLvl w:val="1"/><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="'+HC+'"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr></w:style>'+
   '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:bidi/><w:outlineLvl w:val="0"/><w:spacing w:before="360" w:after="160"/></w:pPr><w:rPr><w:b/><w:bCs/><w:color w:val="'+HC+'"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style></w:styles>';
  zip.file('[Content_Types].xml','<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'+
   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+
@@ -647,12 +782,20 @@ async function makeXlsx(title,rows){
   for(const name of Object.keys(zip.files).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n))){
    let xml=await zip.file(name).async('string');
    xml=xml.replace(/<sheetViews>.*?<\/sheetViews>/,'<sheetViews><sheetView workbookViewId="0" rightToLeft="1"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>');
+   /* تنسيق شرطي: تدرج ألوان على عمود الأرقام (SheetJS ما بيكتبهوش) */
+   if(name.endsWith('sheet1.xml')&&rows.length>2){
+    const col=rows[0].findIndex((_,i)=>i>0&&rows.slice(1).some(r=>typeof r[i]==='number'||/^=/.test(String(r[i]))));
+    if(col>0){const L=XLSX.utils.encode_col(col);
+     const cf='<conditionalFormatting sqref="'+L+'2:'+L+rows.length+'"><cfRule type="colorScale" priority="1"><colorScale><cfvo type="min"/><cfvo type="percentile" val="50"/><cfvo type="max"/><color rgb="FFF8696B"/><color rgb="FFFFEB84"/><color rgb="FF63BE7B"/></colorScale></cfRule></conditionalFormatting>';
+     if(!xml.includes('conditionalFormatting'))
+      xml=xml.replace('</sheetData>','</sheetData>'+cf);}}
    zip.file(name,xml);}
   return zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
  }catch(e){return new Blob([out],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});}
 }
 async function makePptx(title,bullets,table){
  const pptx=new PptxGenJS();pptx.rtlMode=true;pptx.layout='LAYOUT_WIDE';
+ pptx.defineSlideMaster({title:'MASTER',background:{color:'FFFFFF'},slideNumber:{x:0.4,y:7.05,fontSize:12,color:'888888'}});
  const TH='0B6E5D',AC='B45309';
  const s1=pptx.addSlide();s1.background={color:TH};
  s1.addShape('rect',{x:0,y:4.9,w:13.33,h:0.12,fill:{color:AC}});
@@ -1280,6 +1423,9 @@ async function process(q,pair,p){
  if(isSelfKnowledge(q))return reply(pick('self',selfKnowledgeAnswers()),pair);
  const capQ=capabilityQuestion(q);
  if(capQ)return reply(pick('cap',capQ.answers),pair);
+ if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
+ if(/^(تم الربط|خلصت الربط|دخلت خلاص|سجلت دخول|تم تسجيل الدخول)/.test(normQ(q))){const d=markConnectorDone(q,pair);if(d)return d;}
+ {const conn=connectSite(q,pair);if(conn)return conn;}
  if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
  if(isImageOp(q))return imageOp(q,pair);
  const dtKind=dateTimeKind(q);
@@ -1315,7 +1461,10 @@ async function process(q,pair,p){
  if(/مهمة متصفح|موظف المتصفح|ادخل موقع|افتح موقع/.test(q)&&!/اعرض|قائمة/.test(q)){
   if(/chatgpt|gemini\.google|aistudio|web\.whatsapp/i.test(q))
    return reply('دي مواقع ما ينفعش أتمتها يا صاحبي، دي معمولة للإنسان يستخدمها بنفسه. أقدر أجهز لك الكلام وتلزقه إنت، أو نشتغل بمستشار رسمي.',pair);
-  const jobs=store.get('browserJobs',[]);const job={goal:q,status:'مستنية موافقتك',at:new Date().toISOString()};
+  const jobs=store.get('browserJobs',[]);
+  const connHit=connectorList().find(c=>normQ(q).includes(normQ(c.name)));
+  const goal=connHit&&!/https?:\/\//.test(q)?q+' '+connHit.url:q;
+  const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:connHit?connHit.name:''};
   jobs.push(job);store.set('browserJobs',jobs);
   return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\nالخطوات: أفتح الموقع، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».\nملحوظة: التنفيذ الحي محتاج متصفح شغال على جهازك أو خدمة متصفح، هنا بتتجهز وتتتابع.',pair);}
  if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);const j=jobs[jobs.length-1];
@@ -1323,7 +1472,8 @@ async function process(q,pair,p){
   j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);
   const url=(j.goal.match(/https?:\/\/[^\s]+/)||[])[0];
   if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['بيفتح الموقع','بينفذ الخطوات المعتمدة','بيصور النتيجة'],async()=>{
-   const res=(await workerTool('browser_task',[url,'[]',true],180000)).json;
+   const steps=JSON.stringify([{action:'scroll',amount:800}]);
+   const res=(await workerTool('browser_task',[url,steps,true],180000)).json;
    const wrap=document.createElement('div');
    if(res.screenshot_b64){const img=document.createElement('img');img.className='prev';
     img.src='data:image/png;base64,'+res.screenshot_b64;wrap.appendChild(img);}
@@ -1355,7 +1505,7 @@ async function process(q,pair,p){
    return {text:'الصورة جاهزة يا صاحبي من نموذج الصور المحلي بتاعك.',node:wrap};},pair);}
   return reply('الصورة الواقعية محتاجة نموذج صور يا صاحبي، وده مش شغال من صفحة GitHub لوحدها. عندك حلين: نموذج صور محلي على جهازك (Stable Diffusion) وتربطه من ➕ ← 🧠، أو مستشار صور بمفتاحك. لحد ما يتربط أقدر أعملك تصميم ورسم توضيحي وأعدّل صورك الحقيقية.',pair);}
  const yt=q.match(/https?:\/\/[^\s]*(youtube\.com|youtu\.be)[^\s]*/);
- if(/اتدرب|تدريب|اتعلم/.test(q)){const skills=store.get('skills',[]);
+ if(/(^|\s)(اتدرب|تدريب|اتعلم)(\s|$)/.test(normQ(q))){const skills=store.get('skills',[]);
   const title=q.replace(/اتدرب|تدريب|اتعلم/g,'').trim().slice(0,80)||'مهارة جديدة';
   skills.push({title,body:q,at:new Date().toISOString()});store.set('skills',skills);
   return reply('اتعلمتها يا صاحبي وحفظتها في التدريب المخفي: «'+title+'»\nقولي «اعرض مهاراتي» أو «اختبرني» في أي وقت.',pair);}
@@ -1411,22 +1561,25 @@ async function process(q,pair,p){
  const det=classifyIntent(q);
  const howQuestion=/^(ازاي|كيف|ليه|ليش|شنو|شو يعني)/.test(det.normalized)&&!/(عايز|عاوز|بدي|ابغي|اعملي|سويلي|جهزلي)/.test(det.normalized);
  if(!howQuestion&&(det.actionable||det.score>=3)){
-  if(det.confident){const done=await executeIntent(det.intent,q,pair);if(done)return done;}
+  if(det.confident){const done=await safeExecute(det.intent,q,pair);if(done)return done;}
   const quotedLiteral=/"[^"]+"/.test(q); /* تنفيذ حرفي: ما نسألش المستشار */
   if(!quotedLiteral){
    const cls=await advisorClassify(q);
    if(cls){const q2=cls.topic&&!q.includes(cls.topic)?q+' عن '+cls.topic:q;
     saveLearned({q,meaning:cls.topic||'',canonical:q2,intent:cls.intent,
      needs_live_update:needsLiveUpdate(q),source:'advisor'});
-    const done=await executeIntent(cls.intent,q2,pair);if(done)return done;}}
-  if(det.score>=2.5){const done=await executeIntent(det.intent,q,pair);if(done)return done;}
-  const learnedNow=await advisorLearn(q); /* ما فهمناش: المستشار يفهم ويعلّمنا */
-  if(learnedNow){const done=await replyLearned(learnedNow,q,pair);if(done)return done;}
+    const done=await safeExecute(cls.intent,q2,pair);if(done)return done;}}
+  if(advisorConnected()&&!det.confident){ /* شك محلي + مستشار مربوط = المستشار أولًا، مش تخمين */
+   const planned=await advisorFirstFallback(q,pair,'فهم محلي غير مؤكد، أقرب نية '+det.intent);
+   if(planned)return planned;}
+  if(det.score>=2.5){const done=await safeExecute(det.intent,q,pair);if(done)return done;}
+  const planned=await advisorFirstFallback(q,pair,'طلب قابل للتنفيذ والفهم المحلي غير مؤكد');
+  if(planned)return planned;
   return reply('فهمت إنك عايز تنفذ حاجة يا صاحبي، بس دي بالذات مش واضحة لي. قولي بكلمة واحدة: ملف؟ صورة؟ صوت؟ بحث؟ وأنا أنفذ على طول.',pair);}
  /* كلام ما فهمناهوش محليًا: المستشار يجيب المعنى الأكيد والرد، ويتحفظ للي جاي */
  if(!/"[^"]+"/.test(q)){
-  const learnedNow=await advisorLearn(q);
-  if(learnedNow){const done=await replyLearned(learnedNow,q,pair);if(done)return done;}}
+  const planned=await advisorFirstFallback(q,pair,'كلام ما اتفهمش محليًا');
+  if(planned)return planned;}
  const brain=await brainReply(q,pair);if(brain)return brain;
  /* تحية مكتوبة غلط والمستشار مش مربوط: فهم محلي قريب ويتحفظ برضه */
  const nq=normQ(q);
@@ -1528,6 +1681,7 @@ document.getElementById('mRE').onclick=()=>{menu.style.display='none';
  store.set('reData',replace?cleaned:((cur+'\n\n'+cleaned).trim()));
  cloudCall('remember',{text:'داتا إعلانات عقارية محدثة ('+Math.round(cleaned.length/1024)+' كيلوبايت)'});
  reply('حفظت الداتا يا صاحبي بعد تنضيف شوائب الواتساب. بقى عندك ~'+reListings().length+' إعلان. اسألني: «عايز شقة تمليك في مدينتي بـ ٥ مليون» مثلًا.');};
+document.getElementById('mSites').onclick=()=>{menu.style.display='none';connectorsReply(null);};
 document.getElementById('mRec').onclick=()=>{menu.style.display='none';modal.style.display='block';document.getElementById('prev').innerHTML='';showRec('idle');};
 document.getElementById('mClose').onclick=()=>{modal.style.display='none';if(recStream)recStream.getTracks().forEach(t=>t.stop());};
 async function startRec(){try{recStream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(recStream);

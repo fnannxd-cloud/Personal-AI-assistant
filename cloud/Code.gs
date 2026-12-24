@@ -52,6 +52,8 @@ function doPost(e) {
       case 'search': result = { text: searchNews_(body.query || '') }; break;
       case 'status': result = status_(); break;
       case 'worker': result = workerCall_(body.path || '/health', body.payload || {}); break;
+      case 'saveConnector': result = saveConnector_(body.connector || {}); break;
+      case 'listConnectors': result = { connectors: sheetRows_('Connectors') }; break;
       default: result = { error: 'أكشن مش معروف: ' + action };
     }
     result.ok = result.ok !== false;
@@ -238,6 +240,16 @@ function addTask_(text) {
   if (!text) return { text: 'المهمة إيه يا صاحبي؟' };
   sheet_('Tasks').appendRow([new Date(), text, 'مفتوحة']);
   return { text: 'ضفت المهمة يا صاحبي.' };
+}
+
+/* ---------------- موصلات المواقع ----------------
+   بنحفظ الاسم والرابط والحالة والصلاحيات بس — كلمات السر لأ أبدًا،
+   المستخدم بيسجل دخوله بنفسه في المتصفح. */
+function saveConnector_(c) {
+  if (!c || !c.url) return { text: 'رابط الموقع إيه يا صاحبي؟' };
+  sheet_('Connectors').appendRow([new Date(), c.name || '', c.url, c.host || '',
+    c.status || '', (c.permissions || []).join('، ')]);
+  return { text: 'حفظت موصل ' + (c.name || c.url) + ' في السحابة يا صاحبي 🔗' };
 }
 
 /* ---------------- الجدولة ---------------- */
