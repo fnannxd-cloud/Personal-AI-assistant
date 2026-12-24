@@ -9,7 +9,8 @@
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
-const chat=document.getElementById('chat'),inp=document.getElementById('inp');
+const chat=document.getElementById('chat'),inp=document.getElementById('inp');let lastPick={};
+function pick(key,arr){let i;do{i=Math.floor(Math.random()*arr.length)}while(arr.length>1&&i===lastPick[key]);lastPick[key]=i;return arr[i];}
 function add(t,who){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);
  if(who==='bot'){const tools=document.createElement('div');tools.className='tools';
   const r=document.createElement('button');r.textContent='🔄 إعادة التفكير';r.onclick=()=>reply('هفكر فيها بشكل مختلف يا صاحبي: '+t);
