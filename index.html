@@ -33,9 +33,9 @@ function handle(q){const userEl=add(q,'me');const ut=document.createElement('div
  if(q.includes('ملف ورد')||q.includes('ملف وورد')){const m=q.match(/"([^"]+)"/);const text=m?m[1]:q;
   const blob=new Blob(['\ufeff<html dir="rtl"><body><p style="text-align:center;font-size:22pt">'+text+'</p></body></html>'],{type:'application/msword'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ملف.doc';a.textContent='⬇️ تنزيل الملف';const d=add('الملف جاهز يا صاحبي.','bot');d.appendChild(document.createElement('br'));d.appendChild(a);return;}
- if(/ازيك|عامل ايه|اخبارك/.test(q))return reply('أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.');
+ if(/ازيك|عامل ايه|اخبارك/.test(q))return reply(pick('hi',['أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.','الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟','تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟','بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟','أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.']));
  if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه/.test(q))return reply('أعرف أفتكر كلامك، أسجل ريكورد، أستلم ملفات، أعملك ملف ورد، وأعمل تعليق صوتي. والمخ الذكي بيتركب عشان أجاوب على أي حاجة.');
- reply('تمام يا صاحبي، فهمت عليك: '+q);}
+ reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q);
 document.getElementById('send').onclick=()=>{if(inp.value.trim()){handle(inp.value.trim());inp.value='';}};
 inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('send').click();};
 document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(f)reply('استلمت الملف يا صاحبي: '+f.name+' ('+Math.round(f.size/1024)+' كيلوبايت)');};
