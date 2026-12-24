@@ -74,7 +74,9 @@ function loadChat() {
     'sanitizePlanClient', 'geminiPlan', 'planText', 'mcpWorker',
     'mcpNeedWorker', 'mcpLocalList', 'mcpRememberLocal', 'mcpKeyFrom',
     'mcpCommand'];
-  const consts = html.match(/const EMPLOYEE_CONSTITUTION=\[[\s\S]*?\];/)[0];
+  const consts = html.match(/const EMPLOYEE_CONSTITUTION=\[[\s\S]*?\];/)[0]
+    + '\n' + html.match(/const MCP_CATALOG=\[[\s\S]*?\]\s*\.map\([^;]*;/)[0]
+    + '\n' + html.match(/const MCP_ALIASES=\{[^}]*\};/)[0];
   vm.runInContext(consts + '\n' + names.map(n => extractFn(html, n)).join('\n'), ctx);
   return { ctx, calls, data };
 }
@@ -155,5 +157,31 @@ function loadChat() {
   const r = ctx.interestsReply('اهتم بالعقارات في مدينتي', null);
   assert.ok(r.includes('حفظت اهتمامك') && data.interests.length === 1);
   console.log('PASS brain: interests saved for Gemini');
+}
+// ١٠) صيغة ربط عادية لخدمة كتالوج = موصّل رسمي، مش فتح موقع
+{
+  for (const [phrase, key] of [
+    ['اربط كانفا', 'canva'], ['اربط مع كانفا', 'canva'],
+    ['اربط نوشن', 'notion'], ['اربط جيميل', 'gmail'],
+    ['اربط zapier', 'zapier'], ['اربط زابير', 'zapier'],
+    ['اربط موصل notion', 'notion'],
+  ]) {
+    const { ctx, data, calls } = loadChat();
+    const r = await ctx.mcpCommand(phrase, null);
+    assert.ok(r && r.text.includes('موافقة'), phrase);
+    assert.equal(data.mcpPendingConnect.key, key, phrase);
+    assert.equal(calls[0].args[0], 'connect_start', phrase);
+    assert.equal(calls[0].args[3], key, phrase);
+  }
+  console.log('PASS mcp: plain connect phrases route to official MCP');
+}
+// ١١) موقع/متصفح صراحة أو خدمة بلا MCP = يقع لموصلات المواقع (null هنا)
+{
+  const { ctx } = loadChat();
+  assert.equal(ctx.mcpCommand('اربط موقع كانفا', null), null);
+  assert.equal(ctx.mcpCommand('اربط كانفا على المتصفح', null), null);
+  assert.equal(ctx.mcpCommand('اربط فيسبوك', null), null);
+  assert.equal(ctx.mcpCommand('اربط انستجرام', null), null);
+  console.log('PASS mcp: explicit website/browser or no-MCP falls through');
 }
 console.log('ALL MCP FIXTURES PASS');

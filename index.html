@@ -600,7 +600,7 @@ const MCP_CATALOG=[
  ['square','Square','دفع','https://mcp.squareup.com/mcp','OAuth؛ موافقة قبل أي عملية مالية'],
  ['zapier','Zapier','أتمتة','https://mcp.zapier.com/api/v1/connect','OAuth أو token؛ حدود مجانية']]
  .map(a=>({key:a[0],name:a[1],category:a[2],endpoint:a[3],note:a[4]}));
-const MCP_ALIASES={كانفا:'canva',نوشن:'notion',جيميل:'gmail',درايف:'google-drive',تقويم:'google-calendar',جيت:'github',فيجما:'figma',سلاك:'slack',زوم:'zoom'};
+const MCP_ALIASES={كانفا:'canva',كانفه:'canva',نوشن:'notion',جيميل:'gmail',درايف:'google-drive',تقويم:'google-calendar',جيت:'github','جيت هب':'github',فيجما:'figma',سلاك:'slack',زوم:'zoom',زابير:'zapier',اسانا:'asana',مونداي:'monday','كليك اب':'clickup',لينير:'linear',جيرا:'atlassian',جيتلاب:'gitlab',سنتري:'sentry',فيرسل:'vercel',كلاودفلير:'cloudflare',سوبابيز:'supabase',نيون:'neon',ايرتيبل:'airtable',بوكس:'box','هب سبوت':'hubspot',سيلزفورس:'salesforce',انتركم:'intercom',سترايب:'stripe','باي بال':'paypal',شوبيفاي:'shopify',سكوير:'square'};
 /* حماية معلومات قوية: تصنيف + تنقية قبل أي مستشار خارجي.
    المفتوح/غير الموثوق ومن غير API: عام غير شخصي فقط وبعد التنقية،
    وهو معطّل افتراضيًا. الشخصي Gemini/المحلي، والأسرار لا تخرج أبدًا. */
@@ -719,7 +719,11 @@ function mcpCommand(q,pair){
    return {text:'🔌 موصلات MCP الرسمية يا صاحبي:\n'+lines.join('\n')+
     '\n\nضيف أي موقع عنده خادم MCP رسمي: «ضيف موصل MCP اسمه كذا رابطه https://...»، وبعدين «اربط موصل كذا» لموافقة OAuth من الموقع نفسه.'+
     '\nشرط: الموقع يكون موفّر MCP رسمي وموافق على العملاء؛ لو لا، البديل موظف المتصفح بحساب العمل.'};},pair);}
- if(/اربط|ربط|وصل/.test(n)&&(/mcp|موصل|كانفا الرسمي/.test(n))){
+ /* أي صيغة ربط لخدمة في كتالوج MCP («اربط كانفا»/«اربط نوشن»/«اربط زابير»)
+    تروح للموصّل الرسمي الأول، وموصلات المواقع/المتصفح بس لو قال صراحة
+    موقع/متصفح أو الخدمة مالهااش MCP رسمي (فيسبوك/انستجرام/يوتيوب). */
+ if(/اربط|ربط|وصل|connect/.test(n)&&!/موقع|متصفح|browser|website/.test(n)
+   &&(/mcp|موصل|رسمي/.test(n)||mcpKeyFrom(q))){
   const key=mcpKeyFrom(q)||'canva';
   if(!workerCfg())return mcpNeedWorker(pair);
   return taskReply('بيجهّز ربط الموصل الرسمي',['بيكتشف خادم التفويض','بيسجّل عميل MCP','بيجهّز رابط موافقة OAuth'],async()=>{
