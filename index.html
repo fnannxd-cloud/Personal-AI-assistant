@@ -27,7 +27,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 #attachHint{max-width:820px;margin:0 auto 6px;font-size:14px;color:#0b6e5d;display:none}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mEmployee">🧑‍💼 هوية الموظف</button><button id="mN8n">🔀 n8n أتمتة</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mMcp">🔌 موصلات MCP رسمية</button><button id="mEmployee">🧑‍💼 هوية الموظف</button><button id="mN8n">🔀 n8n أتمتة</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -376,6 +376,7 @@ function toolArms(){
   {id:'audio',name:'🎙️ ذراع الصوت',status:worker?'مربوط بجهاز الكلود':'جاهز بصوت المتصفح',detail:'تعليق صوتي عربي، تسجيل ريكورد، تعلم النطق واللهجة'},
   {id:'search',name:'🔎 ذراع البحث',status:'جاهز',detail:'بحث وأخبار وأسعار وطقس لحظيًا بالمصدر، والوقت والتاريخ من النت'},
   {id:'sites',name:'🔗 ذراع المواقع',status:sites?('مربوط '+sites+' موقع'):'جاهز للربط',detail:'موظف متصفح بحساب عمل خاص بيه وبروفايل دائم على جهاز الكلود يسجل دخوله في المواقع (Canva وغيره) بموافقتك، ويقف عند CAPTCHA والتحقق، والنشر والدفع بموافقة صريحة'},
+  {id:'mcp',name:'🔌 ذراع موصلات MCP الرسمية',status:worker?'جاهز للربط من الشات':'يحتاج جهاز الكلود',detail:'Canva الرسمي https://mcp.canva.com/mcp بـ OAuth وPKCE: توافق مرة واحدة في متصفحك، إنشاء تصميم وتصدير بالأدوات الرسمية بعد موافقتك، والتوكن في أسرار الجهاز مش الشات'},
   {id:'realestate',name:'🏢 ذراع العقارات',status:store.get('reData','')?'مربوط بداتا إعلانات':'جاهز',detail:'فرز وترتيب إعلانات، كتابة إعلان، استشارة قانونية عامة'},
   {id:'schedule',name:'⏰ ذراع الجدولة',status:cloud?'مربوط بالسيرفر السحابي':'يحتاج السيرفر السحابي',detail:'شغل مجدول يتنفذ في معاده حتى والجهاز مقفول'},
   {id:'n8n',name:'🔀 ذراع أتمتة n8n',status:n8nCfg()?'مربوط':'جاهز للربط',detail:'سير عمل أتمتة يشتغل من الشات بـ«شغّل سير عمل n8n» ويرجع النتيجة هنا، وداخل منظومة الإيقاظ المتبادلة'},
@@ -451,6 +452,74 @@ function markConnectorDone(q,pair){
  let rec=list.find(c=>n.includes(normQ(c.name)))||list[list.length-1];
  rec=saveConnector(Object.assign({},rec,{status:'مربوط',connectedAt:new Date().toISOString()}));
  return reply('تمام يا صاحبي، '+rec.name+' بقى مربوط عندي 🔗\nدلوقتي قولي عايز أعمل إيه عليه، وأنا أجهز مهمة متصفح بخطواتها وأستنى موافقتك قبل التنفيذ، وأقف لو الموقع طلب دخول أو تحقق.',pair);}
+
+
+/* ---------- موصلات MCP رسمية (OAuth) ----------
+   نفس حركة الموصلات الرسمية: خادم Canva الرسمي https://mcp.canva.com/mcp
+   بيكلم عميل MCP على جهاز الكلود، والمستخدم يوافق مرة واحدة في متصفحه
+   (OAuth + PKCE). كلمة السر ما بتوصلناش، والتوكن في أسرار الجهاز أو
+   تخزينه المؤقت — مش الشات. حدود: Canva ممكن تطلب إدراج رابط الرجوع
+   في قائمة سماح لعملاء مخصصين، والتخزين المؤقت بيضيع مع إعادة التشغيل.
+   لو مش مربوط، التصميم المدمج (بوستر canvas) شغال دايمًا كبديل. */
+async function mcpWorker(action,code,brief){
+ const res=await workerTool('mcp',[action,code||'',brief||''],300000);
+ return res.json;}
+function mcpNeedWorker(pair){
+ return reply('موصلات MCP الرسمية بتشتغل من جهاز الكلود يا صاحبي، وهو مش مربوط لسه. اربطه من ➕ ← 🖥️ جهاز الكلود، وبعدين قولي «اربط كانفا الرسمي». والتصميم المدمج شغال من غيره.',pair);}
+function mcpCommand(q,pair){
+ const n=normQ(q);
+ const pending=store.get('mcpPendingConnect',null);
+ if(pending&&(/code=/.test(q)||/^[A-Za-z0-9._\-]{24,}$/.test(q.trim()))){
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بيكمل ربط Canva الرسمي',['بيبدّل كود الموافقة بتوكن','بيحفظ التوكن على جهاز الكلود'],async()=>{
+   const r=await mcpWorker('connect_finish',q.trim());
+   store.set('mcpPendingConnect',null);
+   return {text:'تمام يا صاحبي، Canva الرسمي اتربط 🔌✅\n'+(r.note||'')+
+    '\nدلوقتي قولي «اعملى بوستر كذا على كانفا» وهجهزه وأستنى موافقتك قبل الإنشاء الرسمي.'};},pair);}
+ if(/وافق علي انشاء تصميم|وافق علي تصميم كانفا الرسمي/.test(n)){
+  const job=store.get('mcpPendingDesign',null);
+  if(!job)return reply('مفيش تصميم Canva رسمي مستني موافقتك يا صاحبي. قولي «اعملى بوستر كذا على كانفا» الأول.',pair);
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بيعمل التصميم على Canva الرسمي',['بينادي أدوات Canva الرسمية','بيتابع إنشاء التصميم','بيصدّر النتيجة'],async()=>{
+   const r=await mcpWorker('design','',job.brief);
+   store.set('mcpPendingDesign',null);
+   return {text:'التصميم الرسمي جاهز على Canva يا صاحبي 🎨'+
+    (r.design_url?'\nرابط التصميم: '+r.design_url:'')+
+    (r.export_url?'\nرابط التصدير: '+r.export_url:'')+
+    (!r.design_url&&r.text?'\n'+r.text.slice(0,800):'')};},pair);}
+ if(/موصلات mcp|الموصلات الرسميه|الموصلات الرسمية|حالة كانفا الرسمي|حاله كانفا الرسمي|كانفا الرسمي مربوط/.test(n)){
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بيفحص موصل Canva الرسمي',['بيسأل جهاز الكلود عن حالة الربط'],async()=>{
+   const r=await mcpWorker('status');
+   return {text:'🔌 موصلات MCP الرسمية يا صاحبي:\n• Canva ('+r.endpoint+') — '+
+    (r.connected?'مربوط ✅':'مش مربوط')+'\n'+(r.note||'')+
+    '\nالربط: «اربط كانفا الرسمي»، والفصل: «افصل كانفا الرسمي».'};},pair);}
+ if(/اربط كانفا الرسمي|اربط mcp|ربط كانفا الرسمي|وصل كانفا الرسمي/.test(n)){
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بيجهّز ربط Canva الرسمي',['بيسجّل عميل MCP','بيجهّز رابط موافقة OAuth'],async()=>{
+   const r=await mcpWorker('connect_start');
+   store.set('mcpPendingConnect',{at:new Date().toISOString()});
+   const card=document.createElement('div');card.className='card';
+   card.innerHTML='<b>🔌 ربط Canva الرسمي (OAuth)</b><br>';
+   const a=document.createElement('a');a.href=r.authorize_url;a.target='_blank';
+   a.rel='noopener';a.textContent='افتح موافقة Canva وسجل دخولك بنفسك';
+   card.appendChild(a);
+   return {text:'افتح رابط الموافقة يا صاحبي وسجل دخولك في Canva بنفسك ووافق — كلمة سرك ما بتوصلناش أبدًا.'+
+    '\nبعد الموافقة المتصفح هيرجعك لصفحة الشات وفي الرابط كود، الصق الرابط كله أو الكود هنا وأكمل الربط.'+
+    '\nبأمانة: Canva ممكن ترفض رابط الرجوع لعملاء مخصصين لحد ما يتدرج في قائمة سماح، وساعتها البديل المدمج شغال.',node:card};},pair);}
+ if(/افصل كانفا الرسمي|فصل كانفا الرسمي/.test(n)){
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بيفصل Canva الرسمي',['بيمسح التوكن من جهاز الكلود'],async()=>{
+   const r=await mcpWorker('disconnect');
+   store.set('mcpPendingConnect',null);
+   return {text:'فصلت Canva الرسمي يا صاحبي 🔌\n'+(r.note||'')};},pair);}
+ if(/ادوات كانفا الرسميه|أدوات كانفا الرسمية/.test(n)){
+  if(!workerCfg())return mcpNeedWorker(pair);
+  return taskReply('بيجيب أدوات Canva الرسمية',['بينادي tools/list على الخادم الرسمي'],async()=>{
+   const r=await mcpWorker('tools');
+   return {text:'أدوات Canva الرسمية المتاحة يا صاحبي:\n'+
+    (r.tools||[]).map(t=>'• '+t.name).join('\n')};},pair);}
+ return null;}
 
 /* هوية الموظف: حساب Gmail عمل مخصص ينشئه المستخدم بنفسه مرة واحدة
    (إنشاء حسابات آليًا ممنوع وبيقع في تحقق). الموظف يسجل دخوله بيه في
@@ -790,6 +859,12 @@ async function makePoster(q){
  return {blob,headline,topic};}
 function canvaConnector(){return connectorList().find(c=>/canva/i.test(c.name)||/canva\.com/.test(c.url||''));}
 async function designReply(q,pair){
+ if(workerCfg()){
+  try{const st=await mcpWorker('status');
+   if(st&&st.connected){
+    store.set('mcpPendingDesign',{brief:q,at:new Date().toISOString()});
+    return reply('Canva الرسمي مربوط عندي يا صاحبي 🔌\nجهزت طلب التصميم: «'+q+'»\nقولي «وافق على إنشاء تصميم Canva الرسمي» وأنفذه بأدوات Canva الرسمية وأرجعلك رابط التصميم والتصدير هنا.',pair);}}
+  catch(e){}}
  return taskReply('بيصمم البوستر',['بيكتب نص الإعلان','بيرسم التصميم','بيجهّز خطوات Canva'],async()=>{
   const {blob,headline,topic}=await makePoster(q);
   const wrap=document.createElement('div');
@@ -820,7 +895,7 @@ async function designReply(q,pair){
      (emp?'\nالموظف بيستخدم حساب عمله '+emp.email+' وبروفايله الدائم، فجلسته بتفضل محفوظة.'
          :'\nلسه ما جهزناش هوية الموظف: قولي «اعمل حساب الموظف» وأقولك الخطوات، والتصميم اللي فوق جاهز ومش واقف عليها.');}
    catch(e){canvaNote+='\n(جهاز الكلود ما ردش دلوقتي، فالتصميم جاهز بأدواتي والخطوات محفوظة.)';}}
-  return {text:'البوستر جاهز يا صاحبي 🎨 «'+headline+'» — نزّله من البطاقة.\n'+canvaNote,node:wrap};},pair);}
+  return {text:'البوستر جاهز يا صاحبي 🎨 «'+headline+'» — نزّله من البطاقة.\n'+canvaNote+'\n🔌 ولو عايز التصميم يتعمل جوه Canva نفسه بأدواته الرسمية، قولي «اربط كانفا الرسمي» وأفتح لك موافقة OAuth مرة واحدة.',node:wrap};},pair);}
 
 function isBgOp(q){const c=classifyIntent(q);return c.intent==='bg'&&c.score>=4;}
 function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
@@ -1320,7 +1395,8 @@ async function workerTool(name,args,ms){
   voiceover:['/voiceover','json'],video_analyze:['/video-analyze','json'],
   browser_task:['/browser-task','json'],health:['/health','json'],
   workflow_run:['/workflow/run','json'],n8n_webhook:['/n8n/webhook','json'],
-  workflow_list:['/workflow/list','json'],n8n_status:['/n8n/status','json']};
+  workflow_list:['/workflow/list','json'],n8n_status:['/n8n/status','json'],
+  mcp:['/mcp','json']};
  let lastErr=null;
  for(const dev of workerDevices()){
   try{
@@ -1340,7 +1416,8 @@ async function workerTool(name,args,ms){
                             browser:args[5]||'auto',
                             task_hint:args[6]||''}:
      name==='workflow_run'?{name:args[0],payload:JSON.parse(args[1]||'{}')}:
-     name==='n8n_webhook'?{path:args[0],payload:JSON.parse(args[1]||'{}')}:{};
+     name==='n8n_webhook'?{path:args[0],payload:JSON.parse(args[1]||'{}')}:
+     name==='mcp'?{connector:'canva',action:args[0],code:args[1]||'',brief:args[2]||''}:{};
     opts.headers['Content-Type']='application/json';
     opts.body=JSON.stringify(body);}
    else{const fd=new FormData();
@@ -1896,6 +1973,7 @@ async function process(q,pair,p){
  {const n8=n8nCommand(q,pair);if(n8)return n8;}
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
+ {const mc=mcpCommand(q,pair);if(mc)return mc;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
  if(/^(تم الربط|خلصت الربط|دخلت خلاص|سجلت دخول|تم تسجيل الدخول)/.test(normQ(q))){const d=markConnectorDone(q,pair);if(d)return d;}
  {const conn=connectSite(q,pair);if(conn)return conn;}
@@ -2180,6 +2258,7 @@ document.getElementById('mRE').onclick=()=>{menu.style.display='none';
  cloudCall('remember',{text:'داتا إعلانات عقارية محدثة ('+Math.round(cleaned.length/1024)+' كيلوبايت)'});
  reply('حفظت الداتا يا صاحبي بعد تنضيف شوائب الواتساب. بقى عندك ~'+reListings().length+' إعلان. اسألني: «عايز شقة تمليك في مدينتي بـ ٥ مليون» مثلًا.');};
 document.getElementById('mSites').onclick=()=>{menu.style.display='none';connectorsReply(null);};
+document.getElementById('mMcp').onclick=()=>{menu.style.display='none';mcpCommand('موصلات MCP',null);};
 document.getElementById('mEmployee').onclick=()=>{menu.style.display='none';
  const cur=employeeIdentity();
  const email=prompt('🧑‍💼 هوية الموظف يا صاحبي\nحط إيميل حساب Gmail العمل المخصص للموظف بس (من غير كلمة سر أبدًا):',cur?cur.email:'');
