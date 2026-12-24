@@ -61,7 +61,8 @@ function doPost(e) {
     result.ok = result.ok !== false;
     return json_(result);
   } catch (err) {
-    return json_({ ok: false, error: String(err && err.message || err) });
+    /* الخطأ الخام ما يوصلش للمستخدم أبدًا */
+    return json_({ ok: false, error: 'حصلت مشكلة في السيرفر السحابي يا صاحبي، جرّب تاني كمان شوية.' });
   }
 }
 
@@ -131,54 +132,163 @@ function configuredAdvisors_() {
 function chat_(body) {
   var q = String(body.text || '').trim();
   if (!q) return { text: 'قولي محتاج إيه يا صاحبي.' };
+  /* سؤال عن حالة الدخول/التحقق بيتجاوب محليًا من حالة الجلسة المحفوظة،
+     من غير مستشار خالص — دي معلومة عندنا مش محتاجة كوتا. */
+  var localStatus = sessionStatusAnswer_(q);
+  if (localStatus) return { text: localStatus, local: true };
   var memory = sheetRows_('Memory').slice(-20).map(function (r) { return r[1]; }).join('\n');
   var re = /عقار|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|التجمع|العاصمة الإدارية|الشروق|تنازل|عمولة/.test(q);
   var reSkill = re ? '\nمهارة مستشار العقارات: إنت خبير عقاري مصري (مدينتي، الرحاب، القاهرة الجديدة، العاصمة، الشروق). افحص داتا الإعلانات المرفقة إن وجدت: الإيجار الأقدم من ٢٥ يوم استبعده، ولو العمولة من المستأجر نبه (لازم مستأجر مباشر)، التمليك اعرضه حتى لو قديم، اذكر كود الوحدة، رتب المطابق ١٠٠٪ ثم الأقرب مواصفات ثم الأقرب ميزانية، واحسب سعر المتر وقارن. اكتب إعلان بيعي أو سكريبت تعليق صوتي لو اتطلب. الاستشارة القانونية: اشرح بدقة واختم بتنبيه إنها إرشادية ولازم مراجعة محامي/الجهة المختصة قبل أي إجراء. ما تخترعش وحدات أو أسعار مش في الداتا.' : '';
   var prompt = PERSONA + reSkill + (body.reData ? '\nداتا الإعلانات:\n' + String(body.reData).slice(0, 60000) : '') + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
   var chain = configuredAdvisors_();
   if (!chain.length) return { text: 'لسه ما ربطتش مستشار يا صاحبي. حط أي مفتاح مجاني في Script Properties (Gemini أو Groq أو غيرهم) وأنا أشتغل على طول.' };
-  // تدوير نقطة البداية كل مرة عشان الحمل يتوزع والكوتا تعيش أطول
+  /* تدوير واعي بالكوتا: نقطة البداية بتلف، والمستشار اللي كل موديلاته
+     في فترة تهدئة كوتا بيروح آخر الطابور بدل ما نحرق طلب عليه. */
   var start = Number(prop_('ADVISOR_CURSOR') || 0) % chain.length;
   PropertiesService.getScriptProperties().setProperty('ADVISOR_CURSOR', String(start + 1));
-  var errors = [];
-  for (var n = 0; n < chain.length; n++) {
-    var a = chain[(start + n) % chain.length];
+  var ordered = [];
+  for (var n = 0; n < chain.length; n++) ordered.push(chain[(start + n) % chain.length]);
+  ordered.sort(function (x, y) { return advisorCooling_(x) - advisorCooling_(y); });
+  var earliestRetryMs = 0, sawQuota = false;
+  for (var i = 0; i < ordered.length; i++) {
+    var a = ordered[i];
     try {
-      var text = callAdvisor_(a, prompt);
-      if (!text) throw new Error('رد فاضي');
-      logQuota_(a.name, q.length, text.length, 'ok');
+      var out = callAdvisor_(a, prompt);
+      if (!out || !out.text) throw new Error('رد فاضي');
+      logQuota_(a.name, q.length, out.text.length, 'ok');
       logProvider_(a.name, true, '');
-      saveResult_('chat', q, text);
-      return { text: text, provider: a.name };
+      saveResult_('chat', q, out.text);
+      return { text: out.text, provider: a.name, model: out.model || '' };
     } catch (err) {
-      errors.push(a.name + ': ' + err.message);
-      logQuota_(a.name, q.length, 0, 'error: ' + err.message);
-      logProvider_(a.name, false, String(err.message).slice(0, 300));
-      // كوتا خلصت (429) أو أي خطأ؟ نكمل للمستشار اللي بعده على طول
+      /* الخطأ الخام بيتسجل عندنا بس، عمره ما يوصل للمستخدم */
+      logQuota_(a.name, q.length, 0, 'error: ' + String(err.message || err).slice(0, 300));
+      logProvider_(a.name, false, String(err.message || err).slice(0, 300));
+      if (err.quota) {
+        sawQuota = true;
+        if (err.retryMs && (!earliestRetryMs || err.retryMs < earliestRetryMs))
+          earliestRetryMs = err.retryMs;
+      }
+      /* كوتا أو أي خطأ؟ نكمل للمستشار اللي بعده على طول */
     }
   }
-  return { text: 'المستشارين كلهم تعبانين دلوقتي يا صاحبي (' + errors.join(' | ') + '). جرب كمان شوية، وطلبك محفوظ عندي.' };
+  if (sawQuota) {
+    return { text: 'حصة المستشار المجانية خلصت مؤقتًا يا صاحبي، وجرّبت باقي الموديلات والمستشارين المربوطين. ' +
+      (earliestRetryMs ? 'تقدر تجرب تاني بعد حوالي ' + humanRetryAr_(earliestRetryMs) + '. ' : 'جرّب كمان شوية. ') +
+      'طلبك محفوظ عندي، والحاجات المحلية زي الملفات وحالة الجلسات والبحث شغالة عادي.',
+      quota: true, retryAfterMs: earliestRetryMs || 0,
+      retryAt: earliestRetryMs ? new Date(Date.now() + earliestRetryMs).toISOString() : '' };
+  }
+  return { text: 'المستشار ما ردش دلوقتي يا صاحبي، جرّب كمان شوية. طلبك محفوظ عندي، والحاجات المحلية شغالة عادي.' };
+}
+
+/* سؤال حالة جلسة؟ «هو انت سجلت دخول ولا واقف عند التحقق؟» — رد محلي
+   من آخر حالة محفوظة في شيت Employee، من غير أي مستشار. */
+function isSessionStatusQuestion_(q) {
+  var n = String(q || '');
+  if (/سجل دخول الموظف|خليه يدخل|وافق على مهمة/.test(n)) return false; // أمر تنفيذ مش سؤال
+  return /(سجلت|سجل|دخلت|دخل|واقف|وقف|حالة).{0,40}(ولا|التحقق|دخول|الجلسة|لسه)/.test(n) &&
+    /(ولا|؟|\?|هو انت|هل|لسه|حالة)/.test(n) &&
+    /(تحقق|دخول|جلسة|كانفا|الموظف)/.test(n);
+}
+function sessionStatusAnswer_(q) {
+  if (!isSessionStatusQuestion_(q)) return '';
+  var rows = [];
+  try { rows = sheetRows_('Employee'); } catch (e) {}
+  var summary = rows.length ? String(rows[rows.length - 1][2] || '') : '';
+  if (!summary) return 'لسه ما فيش محاولة تسجيل دخول محفوظة عندي يا صاحبي، فمش واقف عند تحقق ولا مسجل دخوله. قولي «سجل دخول الموظف فى كانفا» وأبدأ.';
+  if (/محظور|تحقق|Cloudflare/.test(summary))
+    return 'لا يا صاحبي، لسه ما سجلش دخوله — واقف عند تحقق الموقع (Cloudflare). آخر حالة محفوظة عندي: ' + summary + '. دي حماية الموقع نفسه، والموظف بيستنى ويراجع من غير ما يلف حواليها.';
+  if (/مسجل دخوله/.test(summary))
+    return 'أيوه يا صاحبي، مسجل دخوله والجلسة محفوظة في بروفايله. آخر حالة عندي: ' + summary + '.';
+  return 'آخر حالة جلسة محفوظة عندي يا صاحبي: ' + summary + '. لو عايز محاولة جديدة قولي «سجل دخول الموظف فى كانفا» وبعدين «وافق على مهمة المتصفح».';
+}
+
+/* ---- كوتا: كشف، وقت إعادة المحاولة، وفترات تهدئة لكل موديل ---- */
+function isQuotaErr_(msg) {
+  return /429|quota|RESOURCE_EXHAUSTED|rate.?limit|too many requests/i.test(String(msg || ''));
+}
+/* بيقرأ «Please retry in 17h3m31.8s» أو retryDelay أو retry after N */
+function retryMsFromErr_(msg) {
+  var s = String(msg || '');
+  var m = s.match(/retry(?:\s+in|\s+after|Delay["']?\s*[:=]\s*["']?)\s*(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+(?:\.\d+)?)\s*m(?!s))?\s*(?:(\d+(?:\.\d+)?)\s*s)?/i);
+  if (m && (m[1] || m[2] || m[3]))
+    return Math.round(((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000);
+  var sec = s.match(/retry[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(?:seconds?|secs?)/i);
+  if (sec) return Math.round(parseFloat(sec[1]) * 1000);
+  return 0;
+}
+function humanRetryAr_(ms) {
+  var mins = Math.max(1, Math.round(ms / 60000));
+  if (mins < 60) return mins + (mins === 1 ? ' دقيقة' : mins === 2 ? ' دقيقتين' : ' دقيقة');
+  var h = Math.floor(mins / 60), rest = mins % 60;
+  var hTxt = h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h + ' ساعة';
+  return rest ? hTxt + ' و' + rest + ' دقيقة' : hTxt;
+}
+function cooldownMap_() {
+  try { return JSON.parse(prop_('ADVISOR_COOLDOWN') || '{}') || {}; } catch (e) { return {}; }
+}
+function setCooldown_(advisorName, model, ms) {
+  try {
+    var map = cooldownMap_(), now = Date.now();
+    Object.keys(map).forEach(function (k) { if (map[k] <= now) delete map[k]; });
+    map[advisorName + '|' + model] = now + Math.max(60000, ms || 1800000);
+    PropertiesService.getScriptProperties().setProperty('ADVISOR_COOLDOWN', JSON.stringify(map));
+  } catch (e) {}
+}
+function coolingLeftMs_(advisorName, model) {
+  var until = cooldownMap_()[advisorName + '|' + model] || 0;
+  return Math.max(0, until - Date.now());
+}
+/* ١ لو كل موديلات المستشار في تهدئة كوتا، صفر لو فيه موديل متاح */
+function advisorCooling_(a) {
+  var override = prop_(a.modelProp);
+  var models = override ? [override] : (a.models || [a.model]);
+  return models.every(function (m) { return coolingLeftMs_(a.name, m) > 0; }) ? 1 : 0;
+}
+function quotaError_(retryMs) {
+  var err = new Error('quota');
+  err.quota = true;
+  err.retryMs = retryMs || 0;
+  return err;
 }
 
 function keysOf_(a){return String(prop_(a.keyProp)||'').split(/[,;\n]/).map(function(k){return k.trim();}).filter(Boolean);}
 function callAdvisor_(a, prompt) {
   var keys = keysOf_(a); if (!keys.length) throw new Error('مفيش مفتاح');
   var override = prop_(a.modelProp);
-  var models = override ? [override] : (a.models || [a.model]);
-  var lastErr = null;
+  var models = override ? [override] : (a.models || [a.model]).slice();
+  var lastErr = null, earliestRetryMs = 0, sawQuota = false, tried = 0;
   for (var ki = 0; ki < keys.length; ki++) {
     for (var mi = 0; mi < models.length; mi++) {
-      try { return callAdvisorOnce_(a, prompt, keys[ki], models[mi]); }
+      var model = models[mi];
+      var cooling = coolingLeftMs_(a.name, model);
+      if (cooling > 0) { /* موديل حصته خلصت: عدّيه من غير ما نحرق طلب */
+        sawQuota = true;
+        if (!earliestRetryMs || cooling < earliestRetryMs) earliestRetryMs = cooling;
+        continue;
+      }
+      tried++;
+      try { return { text: callAdvisorOnce_(a, prompt, keys[ki], model), model: model }; }
       catch (err) {
         lastErr = err;
         var msg = String(err.message || err);
-        // النموذج اتلغى؟ جرّب اللي بعده، ولو جوجل اقترح اسم نموذج جرّبه فورًا
+        /* النموذج اتلغى؟ جرّب اللي بعده، ولو جوجل اقترح اسم نموذج جرّبه فورًا */
         var sug = msg.match(/models\/(gemini-[\w.-]+)/i);
         if (sug && models.indexOf(sug[1]) < 0) models.push(sug[1]);
-        if (/429|quota|RESOURCE_EXHAUSTED/i.test(msg)) break; // كوتا المفتاح خلصت: المفتاح اللي بعده
+        if (isQuotaErr_(msg)) {
+          /* كوتا Gemini لكل موديل لوحده (٢٠/يوم للموديل المجاني)، فالصح
+             ننتقل للموديل اللي بعده بنفس المفتاح، مش نوقف المستشار كله.
+             وبنسجل تهدئة للموديل ده عشان الطلبات الجاية تعديه على طول. */
+          sawQuota = true;
+          var retryMs = retryMsFromErr_(msg) || (/per day|daily|limit:\s*\d+/i.test(msg) ? 6 * 3600000 : 1800000);
+          setCooldown_(a.name, model, retryMs);
+          if (!earliestRetryMs || retryMs < earliestRetryMs) earliestRetryMs = retryMs;
+          continue;
+        }
       }
     }
   }
+  if (sawQuota) throw quotaError_(earliestRetryMs);
   throw lastErr || new Error('فشل المستشار');
 }
 function callAdvisorOnce_(a, prompt, key, model) {

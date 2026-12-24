@@ -525,6 +525,48 @@ function employeeSessionsReply(pair){
   (hosts.length?hosts.map(h=>'• '+(s[h].site||h)+' — '+s[h].status+' ('+(s[h].at||'').slice(0,10)+')').join('\n')
    :'لسه ما سجلش دخوله في أي موقع. قولي «سجل دخول الموظف فى كانفا».')+
   '\nالجلسات محفوظة في بروفايل متصفحه الدائم على جهاز الكلود، وكلمة السر مش عندي.',pair);}
+/* سؤال عن حالة الدخول/التحقق («هو انت سجلت دخول ولا واقف عند التحقق؟»)
+   بيتجاوب محليًا من حالة الجلسة المحفوظة، من غير مستشار ومن غير كوتا.
+   الأمر («سجل دخول الموظف فى كانفا») مش سؤال وبيفضل يروح للتنفيذ. */
+function isSessionStatusQuestion(q){const n=normQ(q);
+ if(/سجل دخول الموظف|خليه يدخل|وافق علي مهمه|تم الربط|حاله جلسات|جلسات الموظف/.test(n))return false;
+ return /(سجلت|سجل|دخلت|دخل|واقف|وقف|حاله)/.test(n)&&
+  /(ولا|هو انت|هل|لسه|حاله|؟|\?)/.test(n+' '+(q.includes('؟')||q.includes('?')?'؟':''))&&
+  /(تحقق|دخول|جلسه|كانفا|الموظف|الموقع)/.test(n);}
+function sessionStatusAnswers(q){
+ const rec=employeeIdentity(),sessions=(rec&&rec.sessions)||{};
+ const n=normQ(q);
+ const preset=SITE_PRESETS.find(x=>x.aliases.some(a=>n.includes(normQ(a))));
+ let host=preset?siteHost(preset.url):'';
+ if(!host||!sessions[host]){
+  const hosts=Object.keys(sessions);
+  host=hosts.sort((a,b)=>String(sessions[b].at||'').localeCompare(String(sessions[a].at||'')))[0]||'';}
+ const sess=host?sessions[host]:null;
+ const jobs=store.get('browserJobs',[]);
+ const lastJob=[...jobs].reverse().find(j=>j.employeeLogin)||jobs[jobs.length-1];
+ if(!sess){
+  if(lastJob&&/مستن/.test(lastJob.status||''))
+   return ['لسه ما سجلش دخوله يا صاحبي، مهمة تسجيل الدخول مجهزة ومستنية موافقتك. قولي «وافق على مهمة المتصفح» وأنفذها وأقولك حالة الجلسة على طول.',
+    'المهمة جاهزة ومستنية كلمة منك يا صاحبي: «وافق على مهمة المتصفح»، وبعدها أقولك سجل دخوله ولا وقف عند تحقق.'];
+  return ['لسه ما فيش محاولة تسجيل دخول محفوظة عندي يا صاحبي، فمش واقف عند تحقق ولا مسجل دخوله. قولي «سجل دخول الموظف فى كانفا» وأبدأ.',
+   'ما جربناش تسجيل الدخول لسه يا صاحبي. قولي «سجل دخول الموظف فى كانفا» وبعدين «وافق على مهمة المتصفح».'];}
+ const site=sess.site||host,status=String(sess.status||'');
+ const when=sess.at?(' (آخر مرة '+String(sess.at).slice(0,16).replace('T',' ')+')'):'';
+ if(/محظور|تحقق|cloudflare/i.test(status))
+  return ['لا يا صاحبي، لسه ما سجلش دخوله في '+site+' — واقف عند تحقق الموقع (Cloudflare)'+when+'. الصورة اللي ظهرت لك كانت صفحة التحقق نفسها، ودي حماية الموقع، الموظف بيستنى ويراجع من غير ما يلف حواليها. التصميم بأدواتي شغال ويرجع لك في الشات عادي.',
+   'واقف عند التحقق يا صاحبي، مش مسجل دخوله في '+site+when+'. أول ما التحقق يعدي في محاولة جديدة هقولك «مسجل دخوله» بدليل، مش قبل كده.'];
+ if(/مسجل دخوله/.test(status))
+  return ['أيوه يا صاحبي، الموظف مسجل دخوله في '+site+' والجلسة محفوظة في بروفايله على جهاز الكلود'+when+'.',
+   'مسجل دخوله في '+site+' يا صاحبي'+when+'، والجلسة محفوظة عندي.'];
+ if(/مستني موافقتك/.test(status))
+  return ['لسه ما سجلش دخوله في '+site+' يا صاحبي، المهمة مستنية موافقتك. قولي «وافق على مهمة المتصفح» وأنفذها.',
+   'مستني موافقتك يا صاحبي عشان ينفذ تسجيل الدخول في '+site+'. قولي «وافق على مهمة المتصفح».'];
+ return ['آخر حالة محفوظة عندي لـ'+site+' يا صاحبي: '+status+when+'. لو عايز محاولة جديدة قولي «سجل دخول الموظف فى كانفا» وبعدين «وافق على مهمة المتصفح».',
+  'حالة '+site+' عندي دلوقتي: '+status+when+'.'];}
+function sessionStatusQuestionReply(q,pair){
+ if(!isSessionStatusQuestion(q))return null;
+ return reply(sessionStatusAnswers(q)[0],pair);}
+
 function employeeLoginSite(q,pair){
  const n=normQ(q);
  if(!isEmployeeLoginPhrase(q))return null;
@@ -1382,23 +1424,64 @@ async function cloudCall(action,data){const c=store.get('cloud',{});if(!c.url)re
  try{const r=await fetchT(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
   body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))},25000);
   if(!r.ok)return null;const j=await r.json();return j&&j.ok!==false?j:null;}catch(e){return null;}}
-async function advisorText(q){const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقه|فيلا|ايجار|تمليك|مدينتي|الرحاب/.test(normQ(q))?(store.get('reData','')||''):''});
- if(cloud&&cloud.text)return cloud.text;
+/* ---- كوتا المستشار: تنقّل بين الموديلات، تهدئة، ورد عربي قصير ----
+   كوتا Gemini المجانية لكل موديل لوحده، فلو موديل خلّص حصته بننتقل
+   للموديل اللي بعده بنفس المفتاح، وبعدين لباقي المستشارين. الخطأ
+   الخام عمره ما يوصل للمستخدم: بنحتفظ بملحوظة عربية قصيرة ووقت
+   إعادة المحاولة، وباقي الشغل المحلي بيكمل عادي. */
+let lastAdvisorNotice=null;
+function isQuotaMsg(t){return /429|quota|RESOURCE_EXHAUSTED|rate.?limit|too many requests/i.test(String(t||''));}
+function isRawProviderError(t){const x=String(t||'');
+ return isQuotaMsg(x)||/المستشارين كلهم تعبانين|exceeded your current quota|check your plan and billing|generativelanguage\.googleapis/i.test(x);}
+function parseRetryMs(t){const x=String(t||'');
+ const m=x.match(/retry(?:\s+in|\s+after|Delay["']?\s*[:=]\s*["']?)\s*(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+(?:\.\d+)?)\s*m(?!s))?\s*(?:(\d+(?:\.\d+)?)\s*s)?/i);
+ if(m&&(m[1]||m[2]||m[3]))return Math.round(((+m[1]||0)*3600+(+m[2]||0)*60+(+m[3]||0))*1000);
+ const sec=x.match(/retry[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(?:seconds?|secs?)/i);
+ return sec?Math.round(parseFloat(sec[1])*1000):0;}
+function humanRetryAr(ms){const mins=Math.max(1,Math.round(ms/60000));
+ if(mins<60)return mins+(mins===1?' دقيقة':mins===2?' دقيقتين':' دقيقة');
+ const h=Math.floor(mins/60),rest=mins%60;
+ const hTxt=h===1?'ساعة':h===2?'ساعتين':h+' ساعة';
+ return rest?hTxt+' و'+rest+' دقيقة':hTxt;}
+function quotaNoticeAr(retryMs){return 'حصة المستشار المجانية خلصت مؤقتًا يا صاحبي، وجرّبت باقي الموديلات والمستشارين المربوطين. '+
+ (retryMs?'تقدر تجرب تاني بعد حوالي '+humanRetryAr(retryMs)+'. ':'جرّب كمان شوية. ')+
+ 'طلبك محفوظ عندي، والحاجات المحلية زي الملفات وحالة الجلسات والبحث شغالة عادي.';}
+function noteQuota(retryMs){lastAdvisorNotice={text:quotaNoticeAr(retryMs||0),
+ retryMs:retryMs||0,at:Date.now()};}
+function quotaCooldown(){return store.get('quotaCooldown',{});}
+function modelCoolingLeft(model){return Math.max(0,(quotaCooldown()[model]||0)-Date.now());}
+function setModelCooldown(model,ms){const map=quotaCooldown(),now=Date.now();
+ Object.keys(map).forEach(k=>{if(map[k]<=now)delete map[k];});
+ map[model]=now+Math.max(60000,ms||1800000);store.set('quotaCooldown',map);}
+async function advisorText(q){
+ const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقه|فيلا|ايجار|تمليك|مدينتي|الرحاب/.test(normQ(q))?(store.get('reData','')||''):''});
+ if(cloud&&cloud.text&&!cloud.quota&&!isRawProviderError(cloud.text))return cloud.text;
+ if(cloud&&(cloud.quota||isRawProviderError(cloud.text)))
+  noteQuota(cloud.retryAfterMs||parseRetryMs(cloud.text)); /* نكمل للمحلي/المباشر بدل ما نوقف */
  const cfg=store.get('brain',{});
  if(cfg.ollama){try{const r=await fetchT(cfg.ollama.replace(/\/$/,'')+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({model:cfg.model||'qwen2.5:3b',stream:false,messages:[{role:'system',content:PERSONA},{role:'user',content:q}]})},25000);
    if(r.ok){const j=await r.json();return j.message.content;}}catch(e){}}
  if(cfg.key){const keys=cfg.key.split(/[,;\n]/).map(k=>k.trim()).filter(Boolean);
   const models=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'];
-  for(const key of keys){let quota=false;
-   for(const model of models){try{const r=await fetchT('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),
-    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:PERSONA+'\n\nصاحبك بيقول: '+q}]}]})},20000);
-    if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.[0]?.text;if(t)return t;}
-    const e=await r.json().catch(()=>({}));const msg=e.error?.message||'';
-    const sug=msg.match(/models\/(gemini-[\w.-]+)/i);if(sug&&!models.includes(sug[1]))models.push(sug[1]);
-    if(r.status===429||/RESOURCE_EXHAUSTED/.test(msg)){quota=true;break;}
-   }catch(e){}}
-   if(!quota)break;}}
+  let earliest=0;
+  for(const key of keys){
+   for(const model of models){
+    const cooling=modelCoolingLeft(model);
+    if(cooling>0){if(!earliest||cooling<earliest)earliest=cooling;continue;}
+    try{const r=await fetchT('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),
+     {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:PERSONA+'\n\nصاحبك بيقول: '+q}]}]})},20000);
+     if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('');if(t)return t;}
+     const e=await r.json().catch(()=>({}));const msg=(e.error&&e.error.message)||'';
+     const sug=msg.match(/models\/(gemini-[\w.-]+)/i);if(sug&&!models.includes(sug[1]))models.push(sug[1]);
+     if(r.status===429||isQuotaMsg(msg)){
+      /* كوتا الموديل ده خلصت: تهدئة له، وننتقل للموديل اللي بعده على طول */
+      const retryMs=parseRetryMs(msg)||(/per day|daily|limit:\s*\d+/i.test(msg)?6*3600000:1800000);
+      setModelCooldown(model,retryMs);
+      if(!earliest||retryMs<earliest)earliest=retryMs;
+      continue;}
+    }catch(e){}}}
+  if(earliest)noteQuota(earliest);}
  return null;}
 async function brainReply(q,pair){const t=await advisorText(q);return t?reply(tidyReply(t,q),pair):null;}
 function advisorConnected(){const c=store.get('cloud',{}),b=store.get('brain',{});return !!(c.url||b.ollama||b.key);}
@@ -1503,6 +1586,7 @@ function makeInlinePending(d,pair,label){
   if(pending===p)pending=null;if(activePending===p)activePending=null;return d;};
  pending=p;activePending=p;p.render();return p;}
 async function alternativeReply(q,pair,p){
+ if(isSessionStatusQuestion(q))return pickDifferent(sessionStatusAnswers(q),pair);
  if(isSelfKnowledge(q))return pickDifferent(selfKnowledgeAnswers(),pair);
  const capQ=capabilityQuestion(q);
  if(capQ)return pickDifferent(capQ.answers,pair);
@@ -1684,6 +1768,7 @@ async function process(q,pair,p){
  if(/منهج التدريب|مهارات التدريب|خطة التدريب|خطة تدريب|قائمة مهارات|قايمة مهارات/.test(normQ(q)))return reply(curriculumText(),pair);
  if(/درب نفسك|درّب نفسك|اتدرب من المستشار|علم نفسك من المستشار/.test(normQ(q)))return trainSelf(q,pair);
  if(/اعمل حساب الموظف|هوية الموظف|جهز الموظف|انشئ حساب.*موظف|أنشئ حساب.*موظف/.test(normQ(q))&&!/افتح حساب الموظف|سجل|يدخل|دخول/.test(normQ(q)))return employeeSetupReply(pair);
+ {const sq=sessionStatusQuestionReply(q,pair);if(sq)return sq;}
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
@@ -1859,6 +1944,8 @@ if(/اعرض مهاراتي القديمة/.test(q)){const s=store.get('skills',
   if(det.score>=2.5){const done=await safeExecute(det.intent,q,pair);if(done)return done;}
   const planned=await advisorFirstFallback(q,pair,'طلب قابل للتنفيذ والفهم المحلي غير مؤكد');
   if(planned)return planned;
+  if(lastAdvisorNotice&&Date.now()-lastAdvisorNotice.at<10*60000)
+   return reply(lastAdvisorNotice.text+'\nولو قصدك تنفيذ محلي قولي: ملف؟ صورة؟ صوت؟ بحث؟ وأنا أنفذ على طول.',pair);
   return reply('فهمت إنك عايز تنفذ حاجة يا صاحبي، بس دي بالذات مش واضحة لي. قولي بكلمة واحدة: ملف؟ صورة؟ صوت؟ بحث؟ وأنا أنفذ على طول.',pair);}
  /* كلام ما فهمناهوش محليًا: المستشار يجيب المعنى الأكيد والرد، ويتحفظ للي جاي */
  if(!/"[^"]+"/.test(q)){
@@ -1871,6 +1958,8 @@ if(/اعرض مهاراتي القديمة/.test(q)){const s=store.get('skills',
   saveLearned({q,meaning:'بيسلم وبيسأل عامل إيه',canonical:'ازيك',intent:'greeting',source:'local'});
   return reply(pick('hi',GREETING_ANSWERS),pair);}
  if(/\?|؟/.test(q))return searchReply(q,pair); /* سؤال والمستشار ما ردش: بحث بدل رد عام */
+ if(lastAdvisorNotice&&Date.now()-lastAdvisorNotice.at<10*60000)
+  return reply(lastAdvisorNotice.text,pair);
  reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q+'\nقولي عايز أنفذ إيه بالظبط وأنا أخلّصه على طول.',pair);}
 function renderStaged(){const bar=document.getElementById('attachBar'),hint=document.getElementById('attachHint');
  bar.innerHTML='';bar.style.display=stagedFiles.length?'flex':'none';
