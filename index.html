@@ -75,12 +75,37 @@ function submitEdit(text){const pair=editingPair;if(!pair)return false;
   setTimeout(()=>{pair.editing=false;},220);logLearn(text,pair);});
  return true;}
 function dateTimeParts(now){now=now||new Date();return{
- date:new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(now),
- time:new Intl.DateTimeFormat('ar-EG',{hour:'numeric',minute:'2-digit'}).format(now)};}
-function dateTimeReply(kind){const x=dateTimeParts();
- return kind==='time'
+ date:new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(now),
+ time:new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',hour:'numeric',minute:'2-digit'}).format(now)};}
+/* الوقت والتاريخ من النت مش من ساعة الجهاز (الجهاز ممكن يكون بايظ):
+   بنجيب وقت القاهرة من خدمة وقت عالمية ونحفظ الفرق دقيقة واحدة للسرعة،
+   ولو النت وقع بس نرجع لجهاز ونقول كده صراحة */
+let netTimeCache={offset:0,at:0};
+async function fetchNetNow(){
+ if(netTimeCache.at&&Date.now()-netTimeCache.at<60000)
+  return{date:new Date(Date.now()+netTimeCache.offset),source:'internet'};
+ const sources=[
+  {url:'https://worldtimeapi.org/api/timezone/Africa/Cairo',
+   parse:j=>j.unixtime?j.unixtime*1000:Date.parse(j.datetime||'')},
+  {url:'https://timeapi.io/api/time/current/zone?timeZone=Africa%2FCairo',
+   parse:j=>Date.parse(j.dateTime||'')}];
+ for(const s of sources){
+  try{const c=new AbortController();const t=setTimeout(()=>c.abort(),4000);
+   const before=Date.now();
+   const r=await fetch(s.url,{signal:c.signal});clearTimeout(t);
+   if(!r.ok)continue;const j=await r.json();const ms=s.parse(j);
+   if(!ms||!isFinite(ms))continue;
+   netTimeCache={offset:ms-Math.round((before+Date.now())/2),at:Date.now()};
+   return{date:new Date(Date.now()+netTimeCache.offset),source:'internet'};
+  }catch(e){}}
+ return{date:new Date(),source:'device'};}
+async function dateTimeReplyLive(kind){const net=await fetchNetNow();
+ const x=dateTimeParts(net.date);
+ const base=kind==='time'
   ?'الساعة '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.'
-  :'النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.';}
+  :'النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.';
+ return net.source==='device'
+  ?base+'\n(النت مش متاح دلوقتي يا صاحبي، فدي من ساعة الجهاز.)':base;}
 function dateTimeKind(q){const n=normQ(q);
  const tIdx=n.search(/الساعه كام|الوقت كام|كام الساعه|ساعه كام|الوقت ايه|الساعه ايه/);
  const dIdx=n.search(/النهارده يوم|يوم ايه|يوم اي\b|النهارده ايه|تاريخ النهارده|النهارده تاريخ|كام في الشهر|تاريخ اليوم|ايه تاريخ|اليوم تاريخ|ايه اليوم/);
@@ -236,13 +261,97 @@ function isFactualQuestion(q){
  if(/(النهارده|اليوم|دلوقتي|حاليا|الان)/.test(n)&&/\?|كام|ايه|مين|فين|امتي/.test(q+' '+n))return true;
  return false;}
 
+/* ---------- حلقة التعلم: اللي ما نفهموش نسأل المستشار ونحفظ معناه ----------
+   أول مرة: المستشار يقول المقصد الأكيد والنية والرد، ويتحفظ
+   سؤال -> معنى/نية/رد في localStorage (+ذاكرة السحابة لو مربوطة)،
+   فالمرة الجاية نفس السؤال أو شبهه يترد فورًا من غير مستشار.
+   ولو الإجابة بتتغير مع الوقت (سعر/خبر/طقس/وقت/تاريخ) بيتحفظ
+   جنب السؤال needs_live_update=true، وساعتها كل مرة بنجيب جديد
+   من النت/المستشار وما بنستخدمش إجابة محفوظة أبدًا. */
+function needsLiveUpdate(q){
+ const n=normQ(q);if(!n)return false;
+ if(dateTimeKind(q))return true;
+ return /(سعر|اسعار|بكام|ثمن|دولار|دهب|ذهب|يورو|جنيه استرليني|عملات رقميه|بيتكوين|كريبتو|بورصه|اسهم|اخبار|اخر اخبار|ايه الجديد|حصل ايه|نتيجه ماتش|نتيجه مباراه|الماتش خلص|طقس|الجو عامل|الجو النهارده|درجه الحراره|هتمطر|في مطر|الطريق عامل|الزحمه)/.test(n);}
+const GREETING_ANSWERS=[
+ 'أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.',
+ 'الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟',
+ 'تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟',
+ 'بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟',
+ 'أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.',
+ 'زي الفل يا صاحبي، يومك عامل إيه؟ أنا سامعك.',
+ 'الحمد لله، كل حاجة تمام. إنت طمني عليك يا صاحبي.',
+ 'أنا كويس يا صاحبي، جاهز نشتغل. تحب نبدأ بإيه؟'];
+function learnedList(){return store.get('learnedQA',[]);}
+function saveLearned(entry){
+ if(!entry||!entry.q)return null;
+ const norm=normQ(entry.q);if(!norm)return null;
+ const list=learnedList();
+ const i=list.findIndex(x=>x.norm===norm);
+ const rec=Object.assign({},i>=0?list[i]:{},entry,{norm,
+  needs_live_update:!!(entry.needs_live_update||needsLiveUpdate(entry.q)),
+  hits:(i>=0?list[i].hits||0:0),updated:new Date().toISOString()});
+ if(rec.needs_live_update)rec.answer=''; /* الحي ما يتحفظش رده، يتحفظ معناه بس */
+ if(i>=0)list[i]=rec;else list.push(rec);
+ store.set('learnedQA',list.slice(-300));
+ if(store.get('cloud',{}).url) /* نسخة في ذاكرة السحابة، من غير ما نعطّل الرد */
+  cloudCall('remember',{text:'سؤال متعلم: «'+rec.q+'» معناه: '+(rec.meaning||rec.canonical||'')+
+   ' | النية: '+(rec.intent||'')+' | يحتاج تحديث لحظي: '+(rec.needs_live_update?'أيوه':'لأ')});
+ return rec;}
+function findLearned(q){
+ const norm=normQ(q);if(!norm)return null;
+ const list=learnedList();if(!list.length)return null;
+ let hit=list.find(x=>x.norm===norm);
+ if(!hit)hit=list.find(x=>squashTok(x.norm.replace(/ /g,''))===squashTok(norm.replace(/ /g,'')));
+ if(!hit){ /* شبهه: غلطة حرف أو حرفين في كلام قصير، أو نفس الكلمات تقريبًا */
+  const toks=new Set(norm.split(' '));
+  hit=list.find(x=>{
+   const xt=x.norm.split(' ');
+   const same=xt.filter(t=>toks.has(t)).length;
+   if(same&&same>=Math.min(xt.length,toks.size)&&Math.abs(xt.length-toks.size)<=1)return true;
+   const a=norm.replace(/ /g,''),b=x.norm.replace(/ /g,'');
+   return a.length<=8&&b.length<=8&&editDist(a,b)<=1;});}
+ if(hit){hit.hits=(hit.hits||0)+1;
+  const list2=learnedList();const i=list2.findIndex(x=>x.norm===hit.norm);
+  if(i>=0){list2[i]=hit;store.set('learnedQA',list2);}}
+ return hit||null;}
+/* المستشار يفهم اللي ما فهمناهوش: معنى أكيد + نية + صياغة صح + رد + علامة تحديث لحظي */
+async function advisorLearn(q){
+ if(!advisorConnected())return null;
+ const ids=INTENTS.map(i=>i.id).join(',');
+ const prompt='المستخدم كتب كلام عربي ممكن يكون بلهجة أو فيه أخطاء إملائية أو كلمات ناقصة، والمساعد ما فهموش. افهم المقصد الأكيد وارجع JSON بس من غير أي كلام:\n'+
+  '{"meaning":"المقصود بالظبط باختصار","canonical":"الصياغة الصحيحة لطلبه","intent":"واحدة من: greeting,question,'+ids+',other","answer":"رد نهائي قصير بصوت صاحب ودود، على قد الكلام","needs_live_update":true}\n'+
+  'needs_live_update تبقى true بس لو الإجابة بتتغير مع الوقت (سعر، خبر، طقس، وقت، تاريخ، نتيجة ماتش) وساعتها answer سيبها فاضية. غير كده false.\n'+
+  'كلام المستخدم: '+q;
+ try{const t=await advisorText(prompt);if(!t)return null;
+  const m=t.match(/\{[\s\S]*\}/);if(!m)return null;
+  const j=JSON.parse(m[0]);
+  if(!j.meaning&&!j.canonical&&!j.answer)return null;
+  return saveLearned({q,meaning:j.meaning||'',canonical:j.canonical||'',
+   intent:j.intent||'other',answer:j.answer||'',
+   needs_live_update:!!j.needs_live_update||needsLiveUpdate(q),source:'advisor'});
+ }catch(e){return null;}}
+/* تنفيذ اللي اتعلمناه: الحي يتجاب جديد كل مرة، والثابت يترد فورًا */
+async function replyLearned(entry,q,pair){
+ pair.learned=entry;
+ if(entry.needs_live_update){
+  const dt=dateTimeKind(q)||dateTimeKind(entry.canonical||'');
+  if(dt)return reply(await dateTimeReplyLive(dt),pair);
+  return searchReply(q,pair);} /* بحث جديد، مش إجابة محفوظة */
+ if(entry.intent==='greeting')return reply(pick('hi',GREETING_ANSWERS),pair);
+ if(entry.intent&&INTENTS.some(i=>i.id===entry.intent)){
+  const done=await executeIntent(entry.intent,entry.canonical||q,pair);
+  if(done)return done;}
+ if(entry.answer)return reply(entry.answer,pair);
+ return null;}
+
 function isBgOp(q){const c=classifyIntent(q);return c.intent==='bg'&&c.score>=4;}
 function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
  if(c.intent==='bg'&&c.score>=4)return true; /* الخلفية لها الأولوية على التحسين */
  if(c.intent==='enhance'&&c.score>=4)return true;
  return /قص مربع|اكتب عليها/.test(n);}
 function guessLabel(q){if(capabilityQuestion(q||''))return 'بيجهّز الرد…';
- if(isFactualQuestion(q||''))return 'بيبحث دلوقتي…';
+ if(dateTimeKind(q||''))return 'بيجيب الوقت من النت…';
+ if(isFactualQuestion(q||'')||needsLiveUpdate(q||''))return 'بيبحث دلوقتي…';
  const c=classifyIntent(q||'');
  if(c.score>=4&&c.label)return c.label;
  return 'بيجهّز الرد…';}
@@ -590,6 +699,8 @@ async function advisorText(q){const cloud=await cloudCall('chat',{text:q,reData:
 async function brainReply(q,pair){const t=await advisorText(q);return t?reply(tidyReply(t,q),pair):null;}
 function advisorConnected(){const c=store.get('cloud',{}),b=store.get('brain',{});return !!(c.url||b.ollama||b.key);}
 async function searchReply(q,pair){const topic=q.replace(/اعملي سيرش عن|اعمل سيرش عن|اعمل سيرش|سيرش في النت عن|سيرش فى النت عن|سيرش عن|سرش عن|ابحثلي عن|ابحث عن|دورلي على|دور على|دور علي|جيبلي|هاتلي|أخبار|اخبار/g,'').trim()||q;
+ if(needsLiveUpdate(q))saveLearned({q,meaning:topic,canonical:q,intent:'search',
+  needs_live_update:true,source:'live'}); /* علامة: ده محتاج تحديث لحظي كل مرة */
  return taskReply('بيبحث دلوقتي',['بيسأل محرك البحث','بيجمع النتيجة'],async()=>{
   const cloud=await cloudCall('search',{query:topic}); /* بحث السيرفر السحابي لو مربوط */
   if(cloud&&cloud.text)return 'دي أحدث نتيجة لقيتها يا صاحبي:\n'+cloud.text;
@@ -690,7 +801,24 @@ function makeInlinePending(d,pair,label){
 async function alternativeReply(q,pair,p){
  const capQ=capabilityQuestion(q);
  if(capQ)return pickDifferent(capQ.answers,pair);
- const n=normQ(q),now=new Date();
+ /* إعادة التفكير تستعمل المعنى المتعلم وما تضيّعوش (ازوك = ازيك على طول) */
+ const learned=pair.learned||findLearned(q);
+ if(learned){
+  if(learned.intent==='greeting')return pickDifferent(GREETING_ANSWERS,pair);
+  if(learned.needs_live_update){
+   const dt=dateTimeKind(q)||dateTimeKind(learned.canonical||'');
+   if(dt)return await dateTimeReplyLive(dt); /* وقت حي من النت كل مرة */
+   await searchReply(q,pair);return null; /* جديد من النت، مش محفوظ */
+  }else if(learned.intent&&INTENTS.some(i=>i.id===learned.intent)){
+   const done=await executeIntent(learned.intent,learned.canonical||q,pair);
+   if(done)return null;
+  }else if(learned.answer){
+   if(advisorConnected()){
+    const t=await advisorText('صاحبك قال: «'+q+'» والمقصود الأكيد: «'+(learned.meaning||learned.canonical||'')+
+     '» وإنت رديت قبل كده بـ: «'+(pair.prevText||'')+'» اكتب رد جديد مختلف الأسلوب ونفس المعنى، من غير ما تذكر إنك بترد من جديد. الرد بس.');
+    if(t&&tidyReply(t,q)!==pair.prevText)return tidyReply(t,q);}
+   return learned.answer;}}
+ const n=normQ(q);
  /* ردود بسيطة: نسخ مختلفة فعلًا كل دوسة */
  if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return pickDifferent([
   'أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.',
@@ -709,15 +837,16 @@ async function alternativeReply(q,pair,p){
   'العفو يا صاحبي، ده واجبي.','حبيبي يا صاحبي، أي وقت.','تسلم إنت يا صاحبي.',
   'ما فيش شكر بين الصحاب يا صاحبي.','على راسي يا صاحبي، قولي لو محتاج حاجة تانية.'],pair);
  const dtKind=dateTimeKind(q);
- if(dtKind){const x=dateTimeParts(now);
+ if(dtKind){const net=await fetchNetNow();const x=dateTimeParts(net.date);
+  const note=net.source==='device'?'\n(النت مش متاح دلوقتي يا صاحبي، فدي من ساعة الجهاز.)':'';
   if(dtKind==='time')return pickDifferent([
-   'الساعة '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.',
-   'دلوقتي '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.',
-   'الوقت حاليًا '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.'],pair);
+   'الساعة '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.'+note,
+   'دلوقتي '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.'+note,
+   'الوقت حاليًا '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.'+note],pair);
   return pickDifferent([
-   'النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.',
-   'إحنا النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.',
-   'اليوم '+x.date+' يا صاحبي.\nوالساعة '+x.time+'.'],pair);}
+   'النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.'+note,
+   'إحنا النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.'+note,
+   'اليوم '+x.date+' يا صاحبي.\nوالساعة '+x.time+'.'+note],pair);}
  if(/مين انت|إنت مين|انت مين/.test(q))return pickDifferent([
   'أنا مساعدك الشخصي يا صاحبي، صاحبك اللي بينفذ لك الشغل من الشات ده: ملفات وصور وصوت وبحث وتدريب وجدولة.',
   'أنا صاحبك المساعد يا صاحبي، بتقولي عايز إيه وأنا أنفذ في الخلفية: ملف، صورة، صوت، بحث، أو جدولة.',
@@ -850,7 +979,12 @@ async function process(q,pair,p){
  if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
  if(isImageOp(q))return imageOp(q,pair);
  const dtKind=dateTimeKind(q);
- if(dtKind)return reply(dateTimeReply(dtKind),pair);
+ if(dtKind){saveLearned({q,meaning:dtKind==='time'?'بيسأل عن الساعة':'بيسأل عن اليوم والتاريخ',
+   canonical:dtKind==='time'?'الساعة كام':'النهاردة يوم إيه',intent:'search',
+   needs_live_update:true,source:'live'});
+  return reply(await dateTimeReplyLive(dtKind),pair);}
+ const learned=findLearned(q); /* اتعلمناه قبل كده؟ رد فورًا، والحي يتجاب جديد */
+ if(learned){const done=await replyLearned(learned,q,pair);if(done)return done;}
  if(/^(الو|ألو|هلا|اهلا|أهلا|هاي|hi|hello)[\s؟?!\.]*$/i.test(q.trim()))
   return reply(pick('alo',['أيوه يا صاحبي، سامعك. قولي عايز إيه؟','ألو يا صاحبي، أنا معاك. محتاج إيه؟','هلا يا صاحبي، قولّي أعملك إيه؟']),pair);
  if(/^شكرا|متشكر|تسلم/.test(q.trim()))
@@ -979,10 +1113,23 @@ async function process(q,pair,p){
   if(!quotedLiteral){
    const cls=await advisorClassify(q);
    if(cls){const q2=cls.topic&&!q.includes(cls.topic)?q+' عن '+cls.topic:q;
+    saveLearned({q,meaning:cls.topic||'',canonical:q2,intent:cls.intent,
+     needs_live_update:needsLiveUpdate(q),source:'advisor'});
     const done=await executeIntent(cls.intent,q2,pair);if(done)return done;}}
   if(det.score>=2.5){const done=await executeIntent(det.intent,q,pair);if(done)return done;}
+  const learnedNow=await advisorLearn(q); /* ما فهمناش: المستشار يفهم ويعلّمنا */
+  if(learnedNow){const done=await replyLearned(learnedNow,q,pair);if(done)return done;}
   return reply('فهمت إنك عايز تنفذ حاجة يا صاحبي، بس دي بالذات مش واضحة لي. قولي بكلمة واحدة: ملف؟ صورة؟ صوت؟ بحث؟ وأنا أنفذ على طول.',pair);}
+ /* كلام ما فهمناهوش محليًا: المستشار يجيب المعنى الأكيد والرد، ويتحفظ للي جاي */
+ if(!/"[^"]+"/.test(q)){
+  const learnedNow=await advisorLearn(q);
+  if(learnedNow){const done=await replyLearned(learnedNow,q,pair);if(done)return done;}}
  const brain=await brainReply(q,pair);if(brain)return brain;
+ /* تحية مكتوبة غلط والمستشار مش مربوط: فهم محلي قريب ويتحفظ برضه */
+ const nq=normQ(q);
+ if(['ازيك','عامل ايه','اخبارك','ازيك يا صاحبي'].some(g=>editDist(nq,normQ(g))<=1)){
+  saveLearned({q,meaning:'بيسلم وبيسأل عامل إيه',canonical:'ازيك',intent:'greeting',source:'local'});
+  return reply(pick('hi',GREETING_ANSWERS),pair);}
  if(/\?|؟/.test(q))return searchReply(q,pair); /* سؤال والمستشار ما ردش: بحث بدل رد عام */
  reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q+'\nقولي عايز أنفذ إيه بالظبط وأنا أخلّصه على طول.',pair);}
 function renderStaged(){const bar=document.getElementById('attachBar'),hint=document.getElementById('attachHint');
