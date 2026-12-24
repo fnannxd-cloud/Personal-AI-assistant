@@ -13,10 +13,12 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import urllib.request
+import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -78,6 +80,8 @@ def health():
     return {"ok": True, "device": "cloud", "tools": [
         "bg-remove", "enhance", "transcribe", "montage",
         "video-analyze", "browser-task", "voiceover"],
+        "browsers": ["chrome", "firefox"],
+        "adblock": "uBlock Origin",
         "secret_set": bool(SECRET)}
 
 
@@ -332,6 +336,8 @@ class BrowserReq(BaseModel):
     employee_email: str = ""
     use_employee_profile: bool = True
     employee_login: bool = False  # تسجيل دخول الموظف في الموقع ده بموافقة المستخدم
+    browser: str = "auto"  # auto | chrome | firefox — الموظف يختار الأنسب للمهمة
+    task_hint: str = ""  # وصف المهمة بكلام المستخدم عشان اختيار المتصفح
 
 
 # بروفايل متصفح دائم للموظف: الجلسات (كوكيز الدخول) بتتحفظ هنا
@@ -342,6 +348,75 @@ PROFILE_DIR = Path(os.environ.get(
     "EMPLOYEE_PROFILE_DIR", str(TMP / "employee-profile")))
 PROFILE_DIR.mkdir(parents=True, exist_ok=True)
 PROFILE_PERSISTENT = bool(os.environ.get("EMPLOYEE_PROFILE_DIR"))
+
+
+# متصفحين حقيقيين للموظف: Google Chrome وFirefox، لكل واحد بروفايل دائم
+# لوحده (جلسات وكوكيز وإضافات منفصلة)، ومانع إعلانات uBlock Origin مثبت
+# في البروفايلين حيث ممكن. إعدادات استخدام طبيعية ومشروعة بس: لغة عربي،
+# منطقة زمنية القاهرة، شاشة عادية — من غير أي إخفاء أتمتة أو تزوير بصمة
+# أو حيل تخطي حماية؛ لو الموقع عرض تحقق، الموظف يستنى ويقف بصدق.
+BROWSER_LABELS = {"chrome": "Google Chrome", "firefox": "Firefox"}
+BROWSER_PROFILES = {name: PROFILE_DIR / name for name in BROWSER_LABELS}
+for _d in BROWSER_PROFILES.values():
+    _d.mkdir(parents=True, exist_ok=True)
+EXT_DIR = TMP / "extensions"
+EXT_DIR.mkdir(parents=True, exist_ok=True)
+CONTEXT_OPTIONS = {
+    "locale": "ar-EG",
+    "timezone_id": "Africa/Cairo",
+    "viewport": {"width": 1440, "height": 900},
+    "device_scale_factor": 1,
+    "color_scheme": "light",
+    "accept_downloads": True,
+}
+
+_CHROME_HOSTS = ("canva.com", "google.com", "gmail.com", "youtube.com",
+                 "facebook.com", "instagram.com", "notion.so",
+                 "notion.site", "figma.com", "microsoft.com",
+                 "office.com", "live.com", "github.com")
+_CHROME_WORDS = ("كانفا", "canva", "تصميم", "بوستر", "دعوة", "كرت",
+                 "تسجيل دخول", "سجل دخول", "يدخل", "حساب", "جيميل",
+                 "gmail", "درايف", "drive", "محرر", "editor",
+                 "داشبورد", "dashboard", "رفع", "upload", "نشر")
+_FIREFOX_WORDS = ("اخبار", "أخبار", "خبر", "بحث", "اقرا", "اقرأ",
+                  "قراءة", "مقال", "تنزيل", "حمّل", "حمل", "pdf",
+                  "ويكيبيديا", "wikipedia", "تصفح", "شوف", "دور على")
+
+
+def choose_browser(url="", task_hint="", steps=None, requested="auto",
+                   employee_login=False):
+    """يختار أنسب متصفح للمهمة ويقول ليه بالعربي.
+
+    Chrome لتطبيقات الويب التقيلة وتسجيل الدخول بحساب Google والتصميم
+    (Canva وأمثاله أسرع وأسهل عليه)، وFirefox للتصفح والقراءة والبحث
+    والتنزيل (uBlock Origin كامل عليه وبيمنع إعلانات وتتبع أكتر).
+    طلب صريح من المستخدم يكسب دايمًا."""
+    req = (requested or "auto").strip().lower()
+    hint = f"{task_hint or ''} {url or ''}".lower()
+    host = (urlparse(url).hostname or "").lower()
+    if req in BROWSER_LABELS:
+        return {"browser": req, "label": BROWSER_LABELS[req],
+                "reason": "إنت اللي اخترته صراحة يا صاحبي"}
+    if any(w in hint for w in ("كروم", "chrome", "جوجل كروم")):
+        return {"browser": "chrome", "label": BROWSER_LABELS["chrome"],
+                "reason": "طلبت Chrome صراحة في كلامك"}
+    if any(w in hint for w in ("فايرفوكس", "فاير فوكس", "firefox")):
+        return {"browser": "firefox", "label": BROWSER_LABELS["firefox"],
+                "reason": "طلبت Firefox صراحة في كلامك"}
+    if employee_login or any(host == h or host.endswith("." + h)
+                             for h in _CHROME_HOSTS) \
+            or any(w in hint for w in _CHROME_WORDS):
+        return {"browser": "chrome", "label": BROWSER_LABELS["chrome"],
+                "reason": "المهمة دي تطبيق ويب/تسجيل دخول/تصميم، "
+                          "وChrome أسهل وأسرع فيها ومتوافق مع حساب "
+                          "الموظف على Google"}
+    if any(w in hint for w in _FIREFOX_WORDS):
+        return {"browser": "firefox", "label": BROWSER_LABELS["firefox"],
+                "reason": "المهمة تصفح/قراءة/بحث، وFirefox أخف هنا "
+                          "ومانع الإعلانات uBlock Origin شغال عليه بكامل قوته"}
+    return {"browser": "firefox", "label": BROWSER_LABELS["firefox"],
+            "reason": "تصفح عام، فاخترت Firefox الأخف مع مانع إعلانات كامل؛ "
+                      "ولو المهمة احتاجت تطبيق ويب أو دخول Google أبدّل لـ Chrome"}
 
 
 CHALLENGE_MARKERS = (
@@ -501,65 +576,269 @@ def _employee_login(page, log):
 
 SENSITIVE = ("submit", "send", "post", "pay", "delete", "publish")
 
-_CHROMIUM_READY = False
+_BROWSERS_READY = set()
+_XVFB_PROC = None
 
 
-def _chromium_executable():
-    """مسار Chromium اللي Playwright متوقعه، أو None لو مش معروف."""
+def _browser_executable(name):
+    """مسار المتصفح الحقيقي لو متركب: Chrome من النظام أو Playwright، وFirefox."""
+    if name == "chrome":
+        for cand in ("google-chrome", "google-chrome-stable", "chrome"):
+            found = shutil.which(cand)
+            if found:
+                return found
+        base = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""))
+        for pat in ("chrome-*/chrome-linux/chrome",
+                    "chrome-*/chrome-linux64/chrome",
+                    "chromium-*/chrome-linux/chrome",
+                    "chromium_headless_shell-*/chrome-headless-shell-linux64/"
+                    "chrome-headless-shell"):
+            hits = sorted(base.glob(pat))
+            if hits:
+                return str(hits[-1])
+        return None
+    found = shutil.which("firefox")
+    if found:
+        return found
+    base = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""))
+    hits = sorted(base.glob("firefox-*/firefox/firefox"))
+    return str(hits[-1]) if hits else None
+
+
+def ensure_browser(name, log=None):
+    """ينزّل المتصفح الحقيقي لو مش موجود (أول تشغيل على Gradio المجاني).
+
+    `playwright install chrome` بيجيب Google Chrome نفسه، و
+    `playwright install firefox` بيجيب Firefox. مكتبات النظام في
+    packages.txt. من غير الخطوة دي بيطلع Executable doesn't exist."""
+    if name in _BROWSERS_READY:
+        return True
+    exe = _browser_executable(name)
+    if exe and Path(exe).exists():
+        _BROWSERS_READY.add(name)
+        return True
+    label = BROWSER_LABELS.get(name, name)
+    if log is not None:
+        log.append(f"متصفح {label} مش متركب لسه على جهاز الكلود، "
+                   "بنزّله دلوقتي (أول مرة بس وبياخد دقيقة)...")
+    targets = ["chrome", "chromium"] if name == "chrome" else ["firefox"]
+    for target in targets:
+        for cmd in ([sys.executable, "-m", "playwright", "install",
+                     "--with-deps", target],
+                    [sys.executable, "-m", "playwright", "install", target]):
+            try:
+                p = subprocess.run(cmd, capture_output=True, text=True,
+                                   timeout=900)
+            except Exception:
+                continue
+            exe = _browser_executable(name)
+            if p.returncode == 0 and exe and Path(exe).exists():
+                _BROWSERS_READY.add(name)
+                if log is not None:
+                    log.append(f"متصفح {label} اتركب وبقى جاهز")
+                return True
+    raise HTTPException(
+        503, f"متصفح {label} ما اتركبش على جهاز الكلود المجاني يا صاحبي — "
+             "استنى دقيقة وجرّب تاني، ولو فضل كده ارفع app.py و"
+             "packages.txt وrequirements.txt الجداد واعمل إعادة تشغيل")
+
+
+def ensure_chromium(log=None):  # توافق مع الكود القديم
+    return ensure_browser("chrome", log)
+
+
+def _ublock_download(kind, log=None):
+    """يجيب uBlock Origin الرسمي من GitHub مرة واحدة ويخزنه.
+
+    kind=chromium: مجلد إضافة مفكوك لـ Chrome.
+    kind=firefox: ملف xpi الموقّع لـ Firefox.
+    أي فشل يرجع None والمهمة تكمل من غير مانع إعلانات مع إعلان صريح."""
+    if kind == "chromium":
+        override = os.environ.get("UBLOCK_CHROMIUM_DIR", "")
+        if override and (Path(override) / "manifest.json").exists():
+            return Path(override)
+        dest = EXT_DIR / "ublock-chromium"
+        if (dest / "manifest.json").exists():
+            return dest
+    else:
+        override = os.environ.get("UBLOCK_FIREFOX_XPI", "")
+        if override and Path(override).exists():
+            return Path(override)
+        dest = EXT_DIR / "ublock-firefox.xpi"
+        if dest.exists() and dest.stat().st_size > 100_000:
+            return dest
     try:
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
-            return pw.chromium.executable_path
-    except Exception:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/gorhill/uBlock/releases/latest",
+            headers={"User-Agent": "personal-assistant-cloud-device",
+                     "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            release = json.loads(r.read().decode())
+        asset = None
+        for a in release.get("assets", []):
+            name = (a.get("name") or "").lower()
+            if kind == "chromium" and "chromium" in name \
+                    and name.endswith(".zip"):
+                asset = a
+                break
+            if kind == "firefox" and "firefox" in name \
+                    and name.endswith(".xpi"):
+                asset = a
+                break
+        if not asset:
+            raise ValueError("no uBlock asset")
+        blob_path = EXT_DIR / asset["name"]
+        urllib.request.urlretrieve(asset["browser_download_url"], blob_path)
+        if kind == "firefox":
+            shutil.copyfile(blob_path, dest)
+            return dest
+        dest.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(blob_path) as z:
+            z.extractall(dest)
+        if not (dest / "manifest.json").exists():
+            inner = [d for d in dest.iterdir()
+                     if (d / "manifest.json").exists()]
+            if inner:
+                return inner[0]
+            raise ValueError("uBlock manifest missing")
+        return dest
+    except Exception as e:
+        if log is not None:
+            log.append("مانع الإعلانات uBlock Origin ما نزلش المرة دي "
+                       f"({str(e)[:80]}) — المهمة هتكمل من غيره وأقولك")
         return None
 
 
-def ensure_chromium(log=None):
-    """ينزّل Chromium لو مش موجود (أول تشغيل على Gradio المجاني).
-
-    تركيب requirements بيجيب مكتبة Playwright بس، مش المتصفح نفسه،
-    فمن غير الخطوة دي بيطلع: Executable doesn't exist at
-    .../ms-playwright/chromium_headless_shell-*/chrome-headless-shell.
-    مكتبات النظام اللي Chromium محتاجها موجودة في packages.txt.
-    """
-    global _CHROMIUM_READY
-    if _CHROMIUM_READY:
+def _ensure_display(log=None):
+    """شاشة افتراضية Xvfb عشان المتصفح يشتغل بواجهته الطبيعية والإضافات
+    تتحمل زي أي استخدام عادي. ده مش إخفاء أتمتة: المتصفح بيعلن نفسه
+    عادي، ولو الموقع عرض تحقق بنقف عنده."""
+    global _XVFB_PROC
+    if os.environ.get("DISPLAY"):
         return True
-    exe = _chromium_executable()
-    if exe and Path(exe).exists():
-        _CHROMIUM_READY = True
-        return True
-    if log is not None:
-        log.append("متصفح الموظف مش متركب لسه على جهاز الكلود، "
-                   "بنزّله دلوقتي (أول مرة بس وبياخد دقيقة)...")
-    # --with-deps بيحتاج apt/sudo وغالبًا بيفشل على Hugging Face،
-    # فبنجربه الأول وبعدين نرجع للتركيب العادي (المكتبات من packages.txt).
-    for cmd in ([sys.executable, "-m", "playwright", "install",
-                 "--with-deps", "chromium"],
-                [sys.executable, "-m", "playwright", "install", "chromium"]):
-        try:
-            p = subprocess.run(cmd, capture_output=True, text=True,
-                               timeout=900)
-        except Exception:
-            continue
-        exe = _chromium_executable()
-        if p.returncode == 0 and exe and Path(exe).exists():
-            _CHROMIUM_READY = True
-            if log is not None:
-                log.append("متصفح الموظف اتركب وبقى جاهز")
-            return True
-    raise HTTPException(
-        503, "متصفح الموظف ما اتركبش على جهاز الكلود المجاني يا صاحبي — "
-             "استنى دقيقة وجرّب تاني، ولو فضل كده ارفع app.py و"
-             "packages.txt الجداد على جهاز الكلود واعمل إعادة تشغيل")
-
-
-def _warm_chromium():
-    """تركيب المتصفح في الخلفية عند الإقلاع عشان أول مهمة ما تستناش."""
+    xvfb = shutil.which("Xvfb")
+    if not xvfb:
+        return False
     try:
-        ensure_chromium()
+        if _XVFB_PROC is None or _XVFB_PROC.poll() is not None:
+            _XVFB_PROC = subprocess.Popen(
+                [xvfb, ":99", "-screen", "0", "1440x900x24",
+                 "-nolisten", "tcp"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(20):
+                if Path("/tmp/.X11-unix/X99").exists():
+                    break
+                subprocess.run(["sleep", "0.25"], check=False)
+        os.environ["DISPLAY"] = ":99"
+        return Path("/tmp/.X11-unix/X99").exists()
     except Exception:
-        pass  # أول مهمة متصفح هتحاول تاني وترجع رسالة عربية واضحة
+        return False
+
+
+def _launch_employee_context(pw, choice, req, log):
+    """يفتح المتصفح المختار ببروفايله الدائم ومانع الإعلانات.
+
+    لو المتصفح المختار وقع في التركيب/الفتح، بيجرّب التاني مرة واحدة
+    ويقول السبب. يرجع (context, page, info, browser_obj_or_None)."""
+    order = [choice["browser"],
+             "firefox" if choice["browser"] == "chrome" else "chrome"]
+    last_err = None
+    for name in order:
+        label = BROWSER_LABELS[name]
+        try:
+            ensure_browser(name, log)
+            display = _ensure_display(log)
+            headless = not display
+            profile = BROWSER_PROFILES[name]
+            adblock = "مش مثبت"
+            browser_obj = None
+            if name == "chrome":
+                args = ["--no-first-run", "--no-default-browser-check"]
+                ext = _ublock_download("chromium", log) \
+                    if req.use_employee_profile else None
+                if ext and display:
+                    args += [f"--disable-extensions-except={ext}",
+                             f"--load-extension={ext}"]
+                    adblock = "uBlock Origin محمّل في بروفايل Chrome"
+                elif ext:
+                    adblock = ("uBlock Origin موجود بس الإضافات محتاجة "
+                               "واجهة المتصفح، والشاشة الافتراضية مش متاحة")
+                launch_kw = {"headless": headless, "args": args,
+                             **CONTEXT_OPTIONS}
+                exe = _browser_executable("chrome") or ""
+                real_chrome = "google-chrome" in exe or "/chrome-" in exe
+                if real_chrome:
+                    launch_kw["channel"] = "chrome"
+                else:
+                    # صدق: ده Chromium مش Google Chrome نفسه
+                    label = "Chromium (بديل Chrome لحد ما يتركب)"
+                    log.append("Google Chrome الحقيقي مش متاح على الجهاز "
+                               "ده لسه، ففتحت Chromium بداله المرة دي")
+                if req.use_employee_profile:
+                    context = pw.chromium.launch_persistent_context(
+                        str(profile), **launch_kw)
+                else:
+                    browser_obj = pw.chromium.launch(
+                        headless=headless, args=args,
+                        **({"channel": "chrome"}
+                           if launch_kw.get("channel") else {}))
+                    context = browser_obj.new_context(**CONTEXT_OPTIONS)
+            else:
+                prefs = {"intl.accept_languages": "ar-EG,ar,en",
+                         "extensions.autoDisableScopes": 0}
+                if req.use_employee_profile:
+                    xpi = _ublock_download("firefox", log)
+                    if xpi:
+                        ext_dir = profile / "extensions"
+                        ext_dir.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(
+                            xpi, ext_dir / "uBlock0@raymondhill.net.xpi")
+                        adblock = ("uBlock Origin مثبت في بروفايل Firefox "
+                                   "(النسخة الموقعة الرسمية)")
+                    context = pw.firefox.launch_persistent_context(
+                        str(profile), headless=headless,
+                        firefox_user_prefs=prefs, **CONTEXT_OPTIONS)
+                else:
+                    browser_obj = pw.firefox.launch(headless=headless)
+                    context = browser_obj.new_context(**CONTEXT_OPTIONS)
+            page = context.pages[0] if context.pages else context.new_page()
+            info = {"browser": name, "browser_label": label,
+                    "browser_reason": choice["reason"] if name == order[0]
+                    else f"{choice['reason']}، بس {BROWSER_LABELS[order[0]]} "
+                         "ما فتحش فبدّلت للمتصفح التاني",
+                    "adblock_status": adblock,
+                    "profile": str(profile) if req.use_employee_profile
+                    else "مؤقت"}
+            log.append(f"اخترت متصفح {label} يا صاحبي: {info['browser_reason']}")
+            log.append(f"مانع الإعلانات: {adblock}")
+            log.append("فتحت المتصفح بالبروفايل الدائم الخاص بيه"
+                       + ("" if PROFILE_PERSISTENT else
+                          " (تخزين مؤقت على الاستضافة المجانية: الجلسة ممكن "
+                          "تتمسح مع إعادة تشغيل الجهاز)")
+                       + "، لغة عربي وتوقيت القاهرة وشاشة عادية")
+            return context, page, info, browser_obj
+        except Exception as e:
+            last_err = e
+            log.append(f"متصفح {label} ما فتحش ({str(e)[:120]})"
+                       + ("، هجرّب المتصفح التاني" if name == order[0] else ""))
+    raise HTTPException(
+        503, "ولا متصفح من Chrome وFirefox فتح على جهاز الكلود يا صاحبي: "
+             f"{str(last_err)[:160]}")
+
+
+def _warm_browsers():
+    """تركيب المتصفحين ومانع الإعلانات في الخلفية عند الإقلاع."""
+    for name in ("chrome", "firefox"):
+        try:
+            ensure_browser(name)
+        except Exception:
+            pass
+    for kind in ("chromium", "firefox"):
+        try:
+            _ublock_download(kind)
+        except Exception:
+            pass
+    _ensure_display()
 
 
 @app.post("/browser-task")
@@ -576,10 +855,11 @@ def browser_task(req: BrowserReq, x_worker_token: str | None = Header(None),
     from playwright.sync_api import sync_playwright
     log, status = [], "done"
     session_status = "unknown"
-    ensure_chromium(log)  # بينزّل Chromium أول مرة لو مش موجود
+    choice = choose_browser(req.url, req.task_hint, req.steps,
+                            req.browser, req.employee_login)
     try:
         return _browser_task_run(req, log, status, session_status,
-                                 sync_playwright)
+                                 sync_playwright, choice)
     except HTTPException:
         raise
     except Exception as e:
@@ -591,21 +871,17 @@ def browser_task(req: BrowserReq, x_worker_token: str | None = Header(None),
             500, f"موظف المتصفح وقف يا صاحبي: {str(e)[:200]}")
 
 
-def _browser_task_run(req, log, status, session_status, sync_playwright):
+def _browser_task_run(req, log, status, session_status, sync_playwright,
+                      choice=None):
+    choice = choice or choose_browser(req.url, req.task_hint, req.steps,
+                                      req.browser, req.employee_login)
+    info = {"browser": choice["browser"],
+            "browser_label": choice["label"],
+            "browser_reason": choice["reason"],
+            "adblock_status": "لسه", "profile": ""}
     with sync_playwright() as pw:
-        if req.use_employee_profile:
-            # بروفايل دائم: جلسات دخول الموظف بتفضل محفوظة بين المهام
-            context = pw.chromium.launch_persistent_context(
-                str(PROFILE_DIR), headless=True)
-            page = context.pages[0] if context.pages else context.new_page()
-            log.append("فتحت متصفح الموظف بالبروفايل الدائم"
-                       + ("" if PROFILE_PERSISTENT else
-                          " (تخزين مؤقت على الاستضافة المجانية: الجلسة ممكن "
-                          "تتمسح مع إعادة تشغيل الجهاز)"))
-        else:
-            browser = pw.chromium.launch(headless=True)
-            context = browser.new_context()
-            page = context.new_page()
+        context, page, info, browser_obj = _launch_employee_context(
+            pw, choice, req, log)
         page.goto(req.url, timeout=60000)
         log.append(f"فتحت {req.url}")
         page.wait_for_timeout(1500)
@@ -660,11 +936,14 @@ def _browser_task_run(req, log, status, session_status, sync_playwright):
         shot = base64.b64encode(page.screenshot()).decode()
         title = page.title()
         context.close()  # قفل البروفايل الدائم بيحفظ جلسات الموظف
+        if browser_obj is not None:
+            browser_obj.close()
     return {"status": status, "title": title, "log": log,
             "text": text, "screenshot_b64": shot,
             "employee_email": req.employee_email,
             "session_status": session_status,
-            "profile_persistent": PROFILE_PERSISTENT}
+            "profile_persistent": PROFILE_PERSISTENT,
+            **info}
 
 
 # ---------------- تعليق صوتي Piper ----------------
@@ -824,7 +1103,8 @@ def gr_video_analyze(token, url, frames=8, language=""):
 
 
 def gr_browser_task(token, url, steps_json="[]", approved=False,
-                    employee_email="", employee_login=False):
+                    employee_email="", employee_login=False,
+                    browser="auto", task_hint=""):
     _gr_check(token)
     import gradio as gr
     try:
@@ -832,7 +1112,9 @@ def gr_browser_task(token, url, steps_json="[]", approved=False,
         result = browser_task(
             BrowserReq(url=url or "", steps=steps, approved=bool(approved),
                        employee_email=employee_email or "",
-                       employee_login=bool(employee_login)),
+                       employee_login=bool(employee_login),
+                       browser=browser or "auto",
+                       task_hint=task_hint or ""),
             x_worker_token=str(token).strip())
     except HTTPException as e:
         raise gr.Error(str(e.detail))
@@ -909,10 +1191,15 @@ def build_demo():
             bt_approved = gr.Checkbox(label="موافق على الخطوات الحساسة")
             bt_email = gr.Textbox(label="إيميل حساب الموظف (اختياري)")
             bt_login = gr.Checkbox(label="سجل دخول الموظف في الموقع ده")
+            bt_browser = gr.Radio(["auto", "chrome", "firefox"],
+                                  value="auto",
+                                  label="المتصفح (auto = الموظف يختار الأنسب)")
+            bt_hint = gr.Textbox(label="وصف المهمة (اختياري)")
             bt_out = gr.Textbox(label="النتيجة JSON", lines=10)
             gr.Button("نفّذ").click(
                 gr_browser_task,
-                inputs=[token, bt_url, bt_steps, bt_approved, bt_email, bt_login],
+                inputs=[token, bt_url, bt_steps, bt_approved, bt_email,
+                        bt_login, bt_browser, bt_hint],
                 outputs=[bt_out], api_name="browser_task")
     return demo
 
@@ -926,7 +1213,7 @@ except Exception:
 
 if __name__ == "__main__":
     import threading
-    threading.Thread(target=_warm_chromium, daemon=True).start()
+    threading.Thread(target=_warm_browsers, daemon=True).start()
     if os.environ.get("WORKER_MODE") == "fastapi":
         import uvicorn
         uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))

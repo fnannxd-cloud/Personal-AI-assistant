@@ -19,3 +19,13 @@ libcairo2
 libx11-6
 libxcb1
 libxext6
+xvfb
+xauth
+libgtk-3-0
+libdbus-glib-1-2
+libxt6
+libxss1
+libx11-xcb1
+fonts-noto-core
+libpci3
+libxkbfile1

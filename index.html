@@ -475,6 +475,27 @@ function sessionStatusAr(s){
  if(s==='paused_captcha')return 'وقف عند تحقق إضافي — مش مسجل دخوله لسه';
  if(s==='paused_login_or_captcha')return 'وقف عند صفحة الدخول — مش مسجل دخوله لسه';
  return 'مش متأكد من تسجيل الدخول — ما فيش دليل أكيد';}
+/* اختيار أنسب متصفح للمهمة: Chrome لتطبيقات الويب والتصميم والدخول
+   بحساب Google، وFirefox للتصفح والقراءة والبحث (uBlock كامل عليه).
+   نفس منطق جهاز الكلود، والشات يقول اختار إيه وليه قبل التنفيذ وبعده. */
+function chooseBrowser(url,hint,employeeLogin){
+ const h=((hint||'')+' '+(url||'')).toLowerCase(),host=siteHost(url||'');
+ if(/كروم|chrome/.test(h))return{browser:'chrome',label:'Google Chrome',
+  reason:'طلبت Chrome صراحة في كلامك'};
+ if(/فايرفوكس|فاير فوكس|firefox/.test(h))return{browser:'firefox',label:'Firefox',
+  reason:'طلبت Firefox صراحة في كلامك'};
+ if(employeeLogin||/(canva|google|gmail|youtube|facebook|instagram|notion|figma|microsoft|office|github)\./.test(host)
+  ||/كانفا|canva|تصميم|بوستر|دعوة|كرت|تسجيل دخول|سجل دخول|يدخل|حساب|جيميل|gmail|درايف|drive|محرر|editor|داشبورد|dashboard|رفع|upload|نشر/.test(h))
+  return{browser:'chrome',label:'Google Chrome',
+   reason:'المهمة تطبيق ويب/تسجيل دخول/تصميم، وChrome أسهل وأسرع فيها ومتوافق مع حساب الموظف على Google'};
+ if(/اخبار|أخبار|خبر|بحث|اقرا|اقرأ|قراءة|مقال|تنزيل|حمّل|حمل|pdf|ويكيبيديا|wikipedia|تصفح|شوف|دور على/.test(h))
+  return{browser:'firefox',label:'Firefox',
+   reason:'المهمة تصفح/قراءة/بحث، وFirefox أخف هنا ومانع الإعلانات uBlock Origin شغال عليه بكامل قوته'};
+ return{browser:'firefox',label:'Firefox',
+  reason:'تصفح عام، فاخترت Firefox الأخف مع مانع إعلانات كامل؛ ولو احتاجت تطبيق ويب أو دخول Google أبدّل لـ Chrome'};}
+function browserChoiceLine(c){
+ return '🌐 المتصفح المختار: '+c.label+' — '+c.reason+
+  '، ومانع إعلانات uBlock Origin مثبت في بروفايله الدائم على جهاز الكلود.';}
 function setEmployeeSession(host,site,status){
  const rec=employeeIdentity();if(!rec)return;
  rec.sessions=rec.sessions||{};
@@ -516,15 +537,18 @@ function employeeLoginSite(q,pair){
  const rec=employeeIdentity();
  if(!rec)return employeeSetupReply(pair);
  const name=preset?preset.name:siteHost(url),host=siteHost(url);
+ const choice=chooseBrowser(url,q,true);
  const jobs=store.get('browserJobs',[]);
  jobs.push({goal:'تسجيل دخول الموظف في '+name+' '+url,status:'مستنية موافقتك',
   at:new Date().toISOString(),site:name,profile:'employee',
-  employeeEmail:rec.email,employeeLogin:true});
+  employeeEmail:rec.email,employeeLogin:true,
+  browser:choice.browser,browserLabel:choice.label,
+  browserReason:choice.reason,taskHint:q});
  store.set('browserJobs',jobs);
  setEmployeeSession(host,name,'مستني موافقتك على تسجيل الدخول');
  if(!workerCfg())
   return reply('جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' يا صاحبي، بس جهاز الكلود مش مربوط فمش هيقدر يفتح متصفحه. اربطه من ➕ ← 🖥️ جهاز الكلود، وحط EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD في متغيراته السرية، وبعدين قولي «وافق على مهمة المتصفح».',pair);
- return reply('جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' على متصفح جهاز الكلود يا صاحبي 🧑‍💼\nقولي «وافق على مهمة المتصفح» وأنفذ: يفتح الموقع ببروفايله الدائم ويسجل دخوله بحساب العمل، ويقف لو ظهر CAPTCHA أو تحقق. كلمة السر من متغيراتك السرية، مش من الشات.',pair);}
+ return reply('جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' على جهاز الكلود يا صاحبي 🧑‍💼\n'+browserChoiceLine(choice)+'\nقولي «وافق على مهمة المتصفح» وأنفذ: يفتح الموقع ببروفايل المتصفح ده الدائم ويسجل دخوله بحساب العمل، ويقف لو ظهر CAPTCHA أو تحقق. كلمة السر من متغيراتك السرية، مش من الشات.',pair);}
 
 /* المستشار أولًا: خطة تنفيذ من المستشار + تعلم، بدل رد عام أو قالب */
 async function advisorPlan(q,context){
@@ -638,7 +662,7 @@ const SEED_SKILLS=[
  ['فيديو ومونتاج','تفريغ كامل بالتوقيتات وذاكرة فيديو ومونتاج','Whisper + ffmpeg على جهاز الكلود','فيديو طويل بياخد وقته'],
  ['ذاكرة وجدولة','يفتكر ويجدول شغل والجهاز مقفول','localStorage + Apps Script سحابي','حدود المجاني اليومية'],
  ['تدريب من المستخدم','يتعلم من فيديو/صورة/نص/ريكورد بـ«اتدرب»','مهارات منظمة + اختبار','تصحيحك يحدّث المهارة'],
- ['موظف متصفح وموصلات','يشتغل على المواقع بموافقتك ويقف عند الدخول','Playwright على جهاز الكلود','لا كلمات سر، لا تجاوز تحقق'],
+ ['موظف متصفح وموصلات','يشتغل على المواقع بموافقتك ويقف عند الدخول ويختار Chrome أو Firefox الأنسب للمهمة','Chrome وFirefox حقيقيين على جهاز الكلود، بروفايل دائم لكل واحد ومانع إعلانات uBlock Origin','لا كلمات سر، لا تجاوز تحقق، ويقول اختار متصفح إيه وليه'],
  ['عقارات','فرز إعلانات وكتابة إعلان واستشارة عامة','داتا إعلانات + مستشار','قانوني عام مش محامي'],
  ['شارت واقتصاد','اتجاه ودعم ومقاومة وسيناريوهات ومخاطرة','قالب تحليل + مستشار','تعليمي مش نصيحة مالية'],
  ['كتابة وترجمة وتلخيص','محتوى بأسلوب موحد على قد السؤال','المستشار Gemini واحتياطيه','لا حشو ولا قالب عام'],
@@ -732,9 +756,12 @@ async function designReply(q,pair){
   const steps=['أفتح Canva على جهاز الكلود','أختار قالب بوستر مناسب','أحط العنوان «'+headline+'» والنص والألوان','أصدّر PNG وأرجّعه هنا'];
   const jobs=store.get('browserJobs',[]);
   const emp=employeeIdentity();
+  const choice=chooseBrowser('https://www.canva.com/',q,!!emp);
   jobs.push({goal:'تصميم على Canva: '+q+' https://www.canva.com/',status:conn?'جاهزة بموافقتك':'مستنية ربط Canva وموافقتك',
    at:new Date().toISOString(),site:'Canva',steps,profile:'employee',
-   employeeEmail:emp?emp.email:'',employeeLogin:!!emp});
+   employeeEmail:emp?emp.email:'',employeeLogin:!!emp,
+   browser:choice.browser,browserLabel:choice.label,
+   browserReason:choice.reason,taskHint:q});
   store.set('browserJobs',jobs);
   let canvaNote='خطوات Canva جاهزة عندي: '+steps.join(' ← ')+
    '. قولي «وافق على مهمة المتصفح» وأنفذها على جهاز الكلود، وهقف عند تسجيل الدخول أو التحقق عشانك تكمل بنفسك، والنشر أو الدفع بموافقتك الصريحة.';
@@ -744,7 +771,9 @@ async function designReply(q,pair){
       emp?emp.email:'',!!emp],180000)).json;
     if(emp)setEmployeeSession('canva.com','Canva',
      sessionStatusAr(res.session_status));
-    canvaNote='فتحت Canva على متصفح الموظف في جهاز الكلود يا صاحبي ('+res.status+'):\n'+(res.log||[]).join('\n')+
+    canvaNote='فتحت Canva على متصفح الموظف في جهاز الكلود يا صاحبي ('+res.status+'):\n'+
+     '🌐 المتصفح: '+(res.browser_label||choice.label)+' — '+(res.browser_reason||choice.reason)+
+     '\nمانع الإعلانات: '+(res.adblock_status||'uBlock Origin')+'\n'+(res.log||[]).join('\n')+
      (emp?'\nالموظف بيستخدم حساب عمله '+emp.email+' وبروفايله الدائم، فجلسته بتفضل محفوظة.'
          :'\nلسه ما جهزناش هوية الموظف: قولي «اعمل حساب الموظف» وأقولك الخطوات، والتصميم اللي فوق جاهز ومش واقف عليها.');}
    catch(e){canvaNote+='\n(جهاز الكلود ما ردش دلوقتي، فالتصميم جاهز بأدواتي والخطوات محفوظة.)';}}
@@ -1262,7 +1291,9 @@ async function workerTool(name,args,ms){
      name==='video_analyze'?{url:args[0],frames:args[1],language:args[2]||''}:
      name==='browser_task'?{url:args[0],steps:JSON.parse(args[1]||'[]'),
                             approved:!!args[2],employee_email:args[3]||'',
-                            employee_login:!!args[4]}:{};
+                            employee_login:!!args[4],
+                            browser:args[5]||'auto',
+                            task_hint:args[6]||''}:{};
     opts.headers['Content-Type']='application/json';
     opts.body=JSON.stringify(body);}
    else{const fd=new FormData();
@@ -1665,10 +1696,14 @@ async function process(q,pair,p){
   const connHit=connectorList().find(c=>normQ(q).includes(normQ(c.name)));
   const goal=connHit&&!/https?:\/\//.test(q)?q+' '+connHit.url:q;
   const emp=employeeIdentity();
+  const urlM=goal.match(/https?:\/\/[^\s]+/);
+  const choice=chooseBrowser(urlM?urlM[0]:'',q,false);
   const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:connHit?connHit.name:'',
-   profile:'employee',employeeEmail:emp?emp.email:'',employeeLogin:false};
+   profile:'employee',employeeEmail:emp?emp.email:'',employeeLogin:false,
+   browser:choice.browser,browserLabel:choice.label,
+   browserReason:choice.reason,taskHint:q};
   jobs.push(job);store.set('browserJobs',jobs);
-  return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\nالخطوات: أفتح الموقع، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».\nملحوظة: التنفيذ الحي محتاج متصفح شغال على جهازك أو خدمة متصفح، هنا بتتجهز وتتتابع.',pair);}
+  return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\n'+browserChoiceLine(choice)+'\nالخطوات: أفتح الموقع على جهاز الكلود، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».',pair);}
  if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);
   let ji=-1;for(let i=jobs.length-1;i>=0;i--)if(/مستن|جاهز/.test(jobs[i].status||'')){ji=i;break;}
   const j=ji>=0?jobs[ji]:null;
@@ -1677,8 +1712,11 @@ async function process(q,pair,p){
   const url=(j.goal.match(/https?:\/\/[^\s]+/)||[])[0];
   if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['بيفتح الموقع','بينفذ الخطوات المعتمدة','بيصور النتيجة'],async()=>{
    const steps=JSON.stringify(j.employeeLogin?[]:[{action:'scroll',amount:800}]);
+   const choice=j.browser?{browser:j.browser,label:j.browserLabel||j.browser,
+    reason:j.browserReason||''}:chooseBrowser(url,j.taskHint||j.goal,!!j.employeeLogin);
    const res=(await workerTool('browser_task',
-    [url,steps,true,j.employeeEmail||'',!!j.employeeLogin],180000)).json;
+    [url,steps,true,j.employeeEmail||'',!!j.employeeLogin,
+     choice.browser,j.taskHint||j.goal||''],300000)).json;
    if(j.employeeLogin)setEmployeeSession(siteHost(url),j.site||siteHost(url),
     sessionStatusAr(res.session_status));
    j.status=res.status;store.set('browserJobs',jobs);
@@ -1686,7 +1724,9 @@ async function process(q,pair,p){
    if(res.screenshot_b64){const img=document.createElement('img');img.className='prev';
     img.src='data:image/png;base64,'+res.screenshot_b64;wrap.appendChild(img);}
    const sessionLine='\nحالة الجلسة: '+sessionStatusAr(res.session_status)+(res.session_status==='logged_in'?' ✅ الجلسة محفوظة في بروفايل الموظف على جهاز الكلود.':' ⏸️ الصورة اللي تحت دي اللي الموظف شايفها فعلًا، ومش هقول مسجل دخوله من غير دليل.');
-   return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):'+sessionLine+'\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
+   const browserLine='\n🌐 المتصفح: '+(res.browser_label||choice.label)+' — '+(res.browser_reason||choice.reason)+
+    '\nمانع الإعلانات: '+(res.adblock_status||'uBlock Origin');
+   return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):'+browserLine+sessionLine+'\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
   return reply('وافقت يا صاحبي، بس المهمة لسه ما اتنفذتش: '+(workerCfg()?'مفيش رابط موقع في المهمة.':'جهاز الكلود مش مربوط من ➕ ← 🖥️.')+
    '\nحالة الجلسة: لسه ما بدأتش، والمهمة محفوظة مستنية. أول ما تربط جهاز الكلود قولي «وافق على مهمة المتصفح» وأنفذها وأقولك حالة الجلسة.',pair);}
  if(/الغي مهمة المتصفح|إلغاء مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);jobs.pop();store.set('browserJobs',jobs);

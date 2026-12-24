@@ -5,14 +5,14 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PORT=7860 \
     HOME=/home/user U2NET_HOME=/home/user/.u2net
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ffmpeg fonts-dejavu-core curl \
+      ffmpeg fonts-dejavu-core fonts-noto-core curl xvfb xauth \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -u 1000 user
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt \
-    && playwright install --with-deps chromium \
+    && playwright install --with-deps chrome firefox \
     && rm -rf /var/lib/apt/lists/*
 
 COPY app.py jobs.py ./
