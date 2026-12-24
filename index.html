@@ -223,12 +223,27 @@ function capabilityQuestion(q){
   'طبعًا يا صاحبي، أقدر '+info[0]+'. '+info[1]+'. '+info[2]+'.',
   'أكيد يا صاحبي، دي من شغلتي: '+info[0]+'. '+info[1]+'. '+info[2]+'.']};}
 
+/* سؤال واقعي/حالي (سعر/أخبار/طقس/مين/امتى/كام) = بحث تلقائي في النت،
+   من غير ما المستخدم يقول «ابحث» ومن غير رد عام */
+function isFactualQuestion(q){
+ const n=normQ(q);if(!n)return false;
+ if(/^(ازيك|عامل ايه|اخبارك|الو|شكرا)/.test(n))return false;
+ if(/(سعر|اسعار|بكام|كام سعر|ثمن)/.test(n))return true;
+ if(/(اخبار|اخر اخبار|ايه الجديد|حصل ايه|نتيجه ماتش|نتيجه مباراه|الماتش خلص)/.test(n))return true;
+ if(/(طقس|الجو عامل|الجو النهارده|درجه الحراره|هتمطر|في مطر)/.test(n))return true;
+ if(/^(مين|من هو|من هي|مين هو|مين هي|ايه هو|ايه هي|ما هو|ما هي|ايه معني|معني كلمه|امتي|متى|فين|اين|كام|كم|قد ايه|ليه|لماذا|ازاي|كيف) /.test(n+' '))return true;
+ if(/(كام|بكام|قد ايه|امتي|فين)\s*\??$/.test(n))return true;
+ if(/(النهارده|اليوم|دلوقتي|حاليا|الان)/.test(n)&&/\?|كام|ايه|مين|فين|امتي/.test(q+' '+n))return true;
+ return false;}
+
 function isBgOp(q){const c=classifyIntent(q);return c.intent==='bg'&&c.score>=4;}
 function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
  if(c.intent==='bg'&&c.score>=4)return true; /* الخلفية لها الأولوية على التحسين */
  if(c.intent==='enhance'&&c.score>=4)return true;
  return /قص مربع|اكتب عليها/.test(n);}
-function guessLabel(q){if(capabilityQuestion(q||''))return 'بيجهّز الرد…';const c=classifyIntent(q||'');
+function guessLabel(q){if(capabilityQuestion(q||''))return 'بيجهّز الرد…';
+ if(isFactualQuestion(q||''))return 'بيبحث دلوقتي…';
+ const c=classifyIntent(q||'');
  if(c.score>=4&&c.label)return c.label;
  return 'بيجهّز الرد…';}
 function createPending(pair,label,afterEl){const d=document.createElement('div');d.className='msg bot';if(afterEl&&afterEl.parentNode===chat)chat.insertBefore(d,afterEl.nextSibling);else chat.appendChild(d);
@@ -576,8 +591,13 @@ async function brainReply(q,pair){const t=await advisorText(q);return t?reply(ti
 function advisorConnected(){const c=store.get('cloud',{}),b=store.get('brain',{});return !!(c.url||b.ollama||b.key);}
 async function searchReply(q,pair){const topic=q.replace(/اعملي سيرش عن|اعمل سيرش عن|اعمل سيرش|سيرش في النت عن|سيرش فى النت عن|سيرش عن|سرش عن|ابحثلي عن|ابحث عن|دورلي على|دور على|دور علي|جيبلي|هاتلي|أخبار|اخبار/g,'').trim()||q;
  return taskReply('بيبحث دلوقتي',['بيسأل محرك البحث','بيجمع النتيجة'],async()=>{
+  const cloud=await cloudCall('search',{query:topic}); /* بحث السيرفر السحابي لو مربوط */
+  if(cloud&&cloud.text)return 'دي أحدث نتيجة لقيتها يا صاحبي:\n'+cloud.text;
   try{const r=await fetchT('https://api.duckduckgo.com/?q='+encodeURIComponent(topic)+'&format=json&no_html=1',{},12000);
-   const j=await r.json();if(j.AbstractText)return 'لقيت ده يا صاحبي:\n'+j.AbstractText+(j.AbstractURL?'\nالمصدر: '+j.AbstractURL:'');}catch(e){}
+   const j=await r.json();
+   if(j.AbstractText)return 'لقيت ده يا صاحبي:\n'+j.AbstractText+(j.AbstractURL?'\nالمصدر: '+j.AbstractURL:'');
+   const rel=(j.RelatedTopics||[]).filter(x=>x.Text).slice(0,3);
+   if(rel.length)return 'لقيت ده يا صاحبي:\n'+rel.map(x=>'• '+x.Text+(x.FirstURL?'\n'+x.FirstURL:'')).join('\n');}catch(e){}
   const card=document.createElement('div');card.className='card';
   card.innerHTML='افتح نتائج البحث المباشرة عن «'+esc(topic)+'»:<br>';
   const a=document.createElement('a');a.target='_blank';a.href='https://duckduckgo.com/?q='+encodeURIComponent(topic);a.textContent='🔎 نتائج البحث';card.appendChild(a);
@@ -928,7 +948,7 @@ async function process(q,pair,p){
    let title='';try{const r=await fetchT('https://noembed.com/embed?url='+encodeURIComponent(url),{},8000);const j=await r.json();title=j.title||'';}catch(e){}
    const vv=store.get('videos',[]);if(vv.length){vv[vv.length-1].title=title;store.set('videos',vv);}if(workerCfg()){const res=(await workerTool('video_analyze',[url,8,''],900000)).json;const vv2=store.get('videos',[]);if(vv2.length){vv2[vv2.length-1].transcript=res.transcript.timestamped;store.set('videos',vv2);}const blob=new Blob([res.transcript.timestamped],{type:'text/plain;charset=utf-8'});const wrap=document.createElement('div');wrap.append(downloadCard('تفريغ-الفيديو.txt',blob));return {text:'حللت الفيديو على جهاز الكلود يا صاحبي 🖥️ التفريغ الكامل بالتوقيتات محفوظ في ذاكرة الفيديو:\n'+res.transcript.timestamped.slice(0,1500),node:wrap};}return 'حفظت الفيديو يا صاحبي'+(title?': «'+title+'»':'')+'\nالتفريغ الكامل محتاج جهاز الكلود (Whisper) — اربطه من ➕ ← 🖥️ وأفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة من غير ما نرجع للرابط.';},pair);}
  if(/عقارات|مستشار عقاري|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|تنازل/.test(q)&&!/تعليق صوتي|تعليق صوتى/.test(q))return reReply(q,pair);
- if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q)&&!/ملف|جدول|سيرش|سرش|ابحث|دور على|دور علي/.test(q))
+ if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q)&&!/ملف|جدول|سيرش|سرش|ابحث|دور على|دور علي/.test(q)&&!(isFactualQuestion(q)&&!/شارت|تحليل/.test(q)))
   return reply('تحليل الشارت يا صاحبي:\n• الاتجاه العام: حدده من القمم والقيعان على الإطار الأكبر\n• الدعم والمقاومة: أقرب مستويات لمسها السعر أكتر من مرة\n• السيناريو الأقرب: استمرار الاتجاه لو كسر المقاومة بثبات، وانعكاس لو فقد الدعم\n• إدارة المخاطرة: ما تخاطرش بأكتر من ١-٢٪ في الصفقة\nارفع صورة الشارت وأنا أقرأ ألوانه واتجاهه من الصورة نفسها.\n⚠️ ده تحليل تعليمي مش نصيحة مالية.',pair);
  if(/تعليق صوتي|تعليق صوتى|فويس أوفر/.test(q)){const topic=q.replace(/اعملي|اعملى|اعمل|تعليق صوتي|تعليق صوتى|فويس أوفر/g,'').trim();
   const script='لو بتدور على حاجة مميزة يا صاحبي، يبقى '+topic+' معمول علشانك. فرصة حقيقية ما تتفوتش، تواصل معانا دلوقتي واحجز معاينتك.';
@@ -948,6 +968,8 @@ async function process(q,pair,p){
  if(/مونتاج|قص الفيديو|اجمع الفيديو/.test(q)&&workerCfg())return workerMontage(q,pair);
  if(/ابحث عن|دور على|دور علي|أخبار|اخبار|سيرش|سرش/.test(q))return searchReply(q,pair);
  if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return reply(pick('hi',['أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.','الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟','تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟','بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟','أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.']),pair);
+ /* سؤال واقعي/حالي: بحث تلقائي، مش لازم يقول «ابحث» */
+ if(isFactualQuestion(q))return searchReply(q,pair);
  /* طبقة الفهم المرنة: طلب قابل للتنفيذ ما يقعش في رد عام أبدًا */
  const det=classifyIntent(q);
  const howQuestion=/^(ازاي|كيف|ليه|ليش|شنو|شو يعني)/.test(det.normalized)&&!/(عايز|عاوز|بدي|ابغي|اعملي|سويلي|جهزلي)/.test(det.normalized);
@@ -961,7 +983,8 @@ async function process(q,pair,p){
   if(det.score>=2.5){const done=await executeIntent(det.intent,q,pair);if(done)return done;}
   return reply('فهمت إنك عايز تنفذ حاجة يا صاحبي، بس دي بالذات مش واضحة لي. قولي بكلمة واحدة: ملف؟ صورة؟ صوت؟ بحث؟ وأنا أنفذ على طول.',pair);}
  const brain=await brainReply(q,pair);if(brain)return brain;
- reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q+'\nلو عايز رد أذكى، اربط المخ المحلي من ➕ أو قولي «ابحث عن» وأنا أدور لك.',pair);}
+ if(/\?|؟/.test(q))return searchReply(q,pair); /* سؤال والمستشار ما ردش: بحث بدل رد عام */
+ reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q+'\nقولي عايز أنفذ إيه بالظبط وأنا أخلّصه على طول.',pair);}
 function renderStaged(){const bar=document.getElementById('attachBar'),hint=document.getElementById('attachHint');
  bar.innerHTML='';bar.style.display=stagedFiles.length?'flex':'none';
  hint.style.display=stagedFiles.length?'block':'none';
