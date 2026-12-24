@@ -1,0 +1,12 @@
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+pydantic>=2.6
+pillow>=10.3
+numpy>=1.26
+rembg[cpu]>=2.0.56
+onnxruntime>=1.17
+faster-whisper>=1.0
+yt-dlp>=2024.8
+playwright>=1.44
+piper-tts>=1.2

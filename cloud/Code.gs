@@ -9,6 +9,7 @@
  *           CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, HF_TOKEN
  *           ولكل مستشار خاصية موديل اختيارية زي GROQ_MODEL.
  *           NOTIFY_EMAIL (اختياري، الافتراضي إيميلك)
+ *           WORKER_URL + WORKER_SECRET (اختياري: جهاز الكلود للأدوات التقيلة)
  */
 
 var PERSONA = 'إنت صاحب ومساعد شخصي، بتكلم مصري بسيط، بتخاطب المستخدم يا صاحبي، بتنفذ على طول. رد على قد السؤال بالظبط: لو السؤال بسيط رد في سطر أو سطرين، ممنوع الحشو والمحاضرات والكلام بره الموضوع. لو مش فاهم قصد صاحبك اسأله سؤال توضيحي واحد قصير. لو شايفه بيعمل حاجة غلط قوله بإحساس الصداقة مش بمحاضرة.';
@@ -50,6 +51,7 @@ function doPost(e) {
       case 'listFiles': result = listFiles_(body.folder || 'Outputs'); break;
       case 'search': result = { text: searchNews_(body.query || '') }; break;
       case 'status': result = status_(); break;
+      case 'worker': result = workerCall_(body.path || '/health', body.payload || {}); break;
       default: result = { error: 'أكشن مش معروف: ' + action };
     }
     result.ok = result.ok !== false;
@@ -90,6 +92,7 @@ function setup() {
 
 /** بيشتغل كل ساعة لوحده، حتى وجهازك مقفول. */
 function hourly_() {
+  keepAliveWorker_(); // ping خفيف قبل حد الخمول عشان الجهاز ما ينامش
   runDueJobs_();
   cleanupTemp_();
   sendReminders_();
@@ -258,6 +261,15 @@ function runDueJobs_() {
     if (!topic || now.getHours() < hour) continue;
     if (lastRun.indexOf(today) === 0) continue; // اتنفذت النهاردة خلاص
     try {
+      if (/^(جهاز:|worker:)/.test(topic)) {
+        var wres = workerScheduled_(topic);
+        saveResult_('scheduled-worker', topic, wres);
+        folder_('Outputs').createFile('نتيجة-جهاز-' + today + '.txt', wres, MimeType.PLAIN_TEXT);
+        if (email === 'إيميل') notify_('شغل جهاز الكلود خلص يا صاحبي', wres);
+        sh.getRange(i + 1, 6).setValue(today + ' ' + now.getHours() + ':00');
+        if (repeat === 'مرة') sh.getRange(i + 1, 2).setValue('');
+        continue;
+      }
       var news = searchNews_(topic);
       var summary = news;
       try { summary = chat_({ text: 'لخص الأخبار دي لصاحبك في نقاط قصيرة بالمصري مع المصادر:\n' + news }).text; } catch (e) {}
@@ -411,4 +423,53 @@ function status_() {
     trigger: trigger,
     time: new Date().toISOString()
   };
+}
+
+/* ---------------- جهاز الكلود (أدوات تقيلة) ----------------
+   اختياري: حط WORKER_URL وWORKER_SECRET في Script Properties،
+   والشغل المجدول يقدر يناديه: جدول موضوع بيبدأ بـ«جهاز:» زي
+   «جهاز: تعليق صوتي لعقار في مدينتي» أو «جهاز: صحة» لفحص الجهاز. */
+
+function workerCall_(path, payload) {
+  var url = prop_('WORKER_URL');
+  if (!url) return { ok: false, text: 'جهاز الكلود مش مربوط يا صاحبي — حط WORKER_URL وWORKER_SECRET في Script Properties.' };
+  var r = UrlFetchApp.fetch(url.replace(/\/$/, '') + path, {
+    method: path === '/health' ? 'get' : 'post',
+    contentType: 'application/json',
+    headers: { 'X-Worker-Token': prop_('WORKER_SECRET') },
+    payload: path === '/health' ? undefined : JSON.stringify(payload || {}),
+    muteHttpExceptions: true
+  });
+  try { return JSON.parse(r.getContentText()); }
+  catch (e) { return { ok: r.getResponseCode() < 300, text: r.getContentText().slice(0, 500) }; }
+}
+
+function workerScheduled_(topic) {
+  var rest = topic.replace(/^(جهاز:|worker:)\s*/, '');
+  if (/صحة|health|شغال/.test(rest)) {
+    var h = workerCall_('/health', {});
+    return 'فحص جهاز الكلود: ' + JSON.stringify(h);
+  }
+  if (/تعليق صوتي|فويس/.test(rest)) {
+    var v = workerCall_('/voiceover', { text: rest.replace(/تعليق صوتي|فويس أوفر/g, '').trim() });
+    return 'التعليق الصوتي اتعمل على جهاز الكلود يا صاحبي (' +
+      (v && v.ok === false ? v.text : 'ملف صوت جاهز من الشات') + ').';
+  }
+  var m = rest.match(/https?:\/\/\S+/);
+  if (m && /فيديو|فرّغ|تفريغ|حلل/.test(rest)) {
+    var res = workerCall_('/video-analyze', { url: m[0], frames: 8 });
+    if (res && res.transcript) return 'تفريغ الفيديو من جهاز الكلود:\n' + res.transcript.timestamped;
+    return 'جهاز الكلود ما عرفش يحلل الفيديو: ' + JSON.stringify(res).slice(0, 400);
+  }
+  return 'مش فاهم شغلانة جهاز الكلود دي يا صاحبي: «' + rest + '» — جرّب «جهاز: صحة» أو «جهاز: تعليق صوتي ...» أو رابط فيديو مع «فرّغ».';
+}
+
+/** Keep-alive مشروع: ping خفيف كل ساعة لجهاز الكلود (والاحتياطي لو مربوط)
+    قبل ما يوصل لحد الخمول وينام. ده مش إساءة استخدام، ده فحص صحة عادي،
+    بس بصراحة سياسات المجاني ممكن تنيّم الجهاز رغم كده. */
+function keepAliveWorker_() {
+  [prop_('WORKER_URL'), prop_('WORKER_URL_2')].filter(Boolean).forEach(function (u) {
+    try { UrlFetchApp.fetch(u.replace(/\/$/, '') + '/health', { muteHttpExceptions: true }); }
+    catch (e) {}
+  });
 }

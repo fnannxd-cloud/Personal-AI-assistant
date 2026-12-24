@@ -21,12 +21,12 @@ button.big{background:#0b6e5d;color:#fff;border:0;border-radius:14px;padding:12p
 img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
 const chat=document.getElementById('chat'),inp=document.getElementById('inp');
-let lastPick={},pending=null,activePending=null,lastImage=null,lastFileText='',queue=Promise.resolve();
+let lastPick={},pending=null,activePending=null,lastImage=null,lastFileText='',lastMediaFile=null,queue=Promise.resolve();
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){localStorage.setItem(k,JSON.stringify(v))}};
 function pick(key,arr){let i;do{i=Math.floor(Math.random()*arr.length)}while(arr.length>1&&i===lastPick[key]);lastPick[key]=i;return arr[i];}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -47,6 +47,8 @@ function guessLabel(q){q=q||'';
  if(/بوربوينت|باوربوينت|عرض/.test(q))return 'بيجهّز العرض…';
  if(/pdf/i.test(q))return 'بيجهّز الـ PDF…';
  if(/تعليق صوتي|تعليق صوتى/.test(q))return 'بيسجّل التعليق الصوتي…';
+ if(/مونتاج|قص الفيديو/.test(q))return 'بيعمل مونتاج على جهاز الكلود…';
+ if(/فرّغ|تفريغ/.test(q))return 'بيفرّغ على جهاز الكلود…';
  if(/صورة|خلفية|جودة/.test(q))return 'بيشتغل على الصورة…';
  if(/ابحث|أخبار|اخبار|دور على/.test(q))return 'بيبحث دلوقتي…';
  if(/عقار|شقة|فيلا|إيجار|تمليك|مدينتي|الرحاب/.test(q))return 'بيفرز الإعلانات…';
@@ -152,9 +154,9 @@ async function analyzeFile(f){const ext=(f.name.split('.').pop()||'').toLowerCas
   const text=new TextDecoder('latin1').decode(buf);const urls=[...new Set(text.match(/https?:\/\/[^\s"'<>]{4,80}/g)||[])].slice(0,10);
   info+='\nتحليل ثابت من غير تشغيل:\nتوقيع MZ: '+(mz?'موجود (ملف ويندوز تنفيذي)':'مش موجود')+'\nSHA-256: '+(await sha256(buf))+'\nروابط جوه الملف: '+(urls.join('\n')||'مفيش')+'\n⚠️ ما تشغّلش ملف exe من مصدر مش موثوق يا صاحبي.';}
  else if(f.type.startsWith('image')){const url=URL.createObjectURL(f);const img=new Image();await new Promise(r=>{img.onload=r;img.src=url;});
-  lastImage={img,url,name:f.name};info+='\nالأبعاد: '+img.naturalWidth+'×'+img.naturalHeight+'\nقولي: علّي الجودة / غير الخلفية لأبيض / قص مربع / اكتب عليها كذا، وأنا أعملها.';
+  lastImage={img,url,name:f.name,file:f};info+='\nالأبعاد: '+img.naturalWidth+'×'+img.naturalHeight+'\nقولي: علّي الجودة / غير الخلفية لأبيض / قص مربع / اكتب عليها كذا، وأنا أعملها.';
   const node=document.createElement('img');node.className='prev';node.src=url;return {text:info,node};}
- else if(f.type.startsWith('audio')||f.type.startsWith('video')){const url=URL.createObjectURL(f);const el=document.createElement(f.type.startsWith('audio')?'audio':'video');
+ else if(f.type.startsWith('audio')||f.type.startsWith('video')){lastMediaFile=f;const url=URL.createObjectURL(f);const el=document.createElement(f.type.startsWith('audio')?'audio':'video');
   el.controls=true;el.src=url;await new Promise(r=>{el.onloadedmetadata=r;el.onerror=r;});
   info+='\nالمدة: '+Math.round(el.duration||0)+' ثانية';return {text:info,node:el};}
  else{info+='\nSHA-256: '+(await sha256(buf));}
@@ -175,6 +177,68 @@ function imageOp(q,pair){if(!lastImage)return reply('ارفع الصورة ال�
   const wrap=document.createElement('div');const prev=document.createElement('img');prev.className='prev';prev.src=URL.createObjectURL(blob);
   wrap.append(prev,downloadCard('صورة-معدلة.jpg',blob));
   return {text:'خلصت يا صاحبي، دي النتيجة.',node:wrap};},pair);}
+
+/* ---------- جهاز الكلود (أدوات تقيلة بره جهازك) ---------- */
+function workerCfg(){const w=store.get('worker',{});return w.url?w:null;}
+function workerDevices(){const w=store.get('worker',{});const d=[];
+ if(w.url)d.push({url:w.url,token:w.token||''});
+ if(w.url2)d.push({url:w.url2,token:w.token2||w.token||''});return d;}
+async function workerCall(path,form,json,ms){
+ /* جهازين بيتبدلوا: الأساسي، ولو نايم/واقع الاحتياطي يكمل — واحد صاحي دايمًا */
+ let lastErr=null;
+ for(const dev of workerDevices()){
+  try{const opts={method:'POST',headers:{'X-Worker-Token':dev.token}};
+   if(json){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(json);}
+   else opts.body=form;
+   const r=await fetchT(dev.url.replace(/\/$/,'')+path,opts,ms||300000);
+   if(r.ok)return r;
+   lastErr=new Error('جهاز الكلود رد بخطأ '+r.status);
+   if(r.status===401||r.status===403)throw lastErr;
+  }catch(e){lastErr=e;if(/401|403/.test(e.message))throw e;}
+ }
+ throw lastErr||new Error('جهاز الكلود مش مربوط يا صاحبي');}
+function workerWarmup(){ /* ping خفيف أول ما الشات يفتح، قبل حد الخمول مش بعده */
+ const devs=workerDevices();if(!devs.length)return;
+ let shown=null;const slow=setTimeout(()=>{shown=createPending(null,'جهاز الكلود بيجهّز نفسه…');},2500);
+ Promise.all(devs.map(d=>fetch(d.url.replace(/\/$/,'')+'/health').catch(()=>null)))
+  .then(()=>{clearTimeout(slow);if(shown&&!shown.finished){shown.finish('جهاز الكلود صاحي وجاهز يا صاحبي 🖥️');
+   setTimeout(()=>shown.el.remove(),2500);}});}
+async function workerImageOp(q,pair){
+ return taskReply('بيشتغل على الصورة في جهاز الكلود',['بيبعت الصورة لجهاز الكلود','بيقص الحواف بدقة ISNet','بيظبط الإضاءة والألوان'],async()=>{
+  const fd=new FormData();
+  fd.append('file',lastImage.file||await (await fetch(lastImage.url)).blob(),'photo.jpg');
+  const bg=/خلفية/.test(q);
+  if(bg){fd.append('mode',/شفاف/.test(q)?'transparent':/أبيض|ابيض|أسود|اسود|أزرق|ازرق/.test(q)?'color':'studio');
+   fd.append('color',/أسود|اسود/.test(q)?'#111111':/أزرق|ازرق/.test(q)?'#2a6fdb':'#ffffff');}
+  const r=await workerCall(bg?'/bg-remove':'/enhance',fd);
+  const blob=await r.blob();const name=bg?'خلفية-جديدة.jpg':'صورة-محسنة.jpg';
+  const wrap=document.createElement('div');const prev=document.createElement('img');
+  prev.className='prev';prev.src=URL.createObjectURL(blob);
+  wrap.append(prev,downloadCard(name,blob));
+  return {text:'خلصت يا صاحبي من جهاز الكلود 🖥️ حواف نضيفة وإضاءة مظبوطة على الخلفية.',node:wrap};},pair);}
+async function workerTranscribe(q,pair){
+ if(!lastMediaFile)return reply('ارفع الصوت أو الفيديو الأول يا صاحبي من ➕، وبعدين قولي فرّغه.',pair);
+ return taskReply('بيفرّغ على جهاز الكلود',['بيبعت الملف','Whisper بيسمع وبيكتب بالتوقيتات'],async()=>{
+  const fd=new FormData();fd.append('file',lastMediaFile,lastMediaFile.name);
+  const r=await workerCall('/transcribe',fd,null,900000);const j=await r.json();
+  const vids=store.get('videos',[]);vids.push({title:lastMediaFile.name,transcript:j.timestamped,at:new Date().toISOString()});
+  store.set('videos',vids);
+  const blob=new Blob([j.timestamped],{type:'text/plain;charset=utf-8'});
+  const wrap=document.createElement('div');wrap.append(downloadCard('التفريغ-الكامل.txt',blob));
+  return {text:'التفريغ الكامل جاهز يا صاحبي وحفظته في ذاكرة الفيديو، اسألني عن أي تفصيلة فيه:\n'+j.timestamped.slice(0,1500),node:wrap};},pair);}
+async function workerMontage(q,pair){
+ if(!lastMediaFile)return reply('ارفع الفيديو الأول يا صاحبي من ➕، وبعدين قولي اعمل مونتاج إزاي (قص من ثانية كذا لكذا، أو اكتب نص كذا).',pair);
+ const m=q.match(/من\s*(?:ثانية\s*)?(\d+)\s*(?:ل|إلى|الى)\s*(?:ثانية\s*)?(\d+)/);
+ const tm=q.match(/اكتب\s+(?:عليه\s+)?"([^"]+)"/);
+ return taskReply('بيعمل مونتاج على جهاز الكلود',['بيبعت الفيديو','ffmpeg بيقص وبيظبط'],async()=>{
+  const fd=new FormData();fd.append('files',lastMediaFile,lastMediaFile.name);
+  if(m){fd.append('start',m[1]);fd.append('end',m[2]);}
+  if(tm)fd.append('text',tm[1]);
+  const r=await workerCall('/montage',fd,null,900000);const blob=await r.blob();
+  const wrap=document.createElement('div');const v=document.createElement('video');
+  v.controls=true;v.className='prev';v.src=URL.createObjectURL(blob);
+  wrap.append(v,downloadCard('مونتاج.mp4',blob));
+  return {text:'المونتاج جاهز يا صاحبي من جهاز الكلود 🖥️',node:wrap};},pair);}
 /* ---------- Brain / search ---------- */
 const PERSONA='إنت صاحب ومساعد شخصي، بتكلم مصري بسيط وبتخاطب المستخدم «يا صاحبي» وبتنفذ على طول. رد على قد السؤال بالظبط: لو السؤال بسيط رد في سطر أو سطرين، ممنوع الحشو والمحاضرات والكلام بره الموضوع. لو مش فاهم قصد صاحبك اسأله سؤال توضيحي واحد قصير. لو شايفه بيعمل حاجة غلط قوله بإحساس الصداقة مش بمحاضرة.';
 function tidyReply(t,q){t=String(t||'').trim();if(q&&q.length<25&&t.length>600)t=t.slice(0,600).trim()+'…';return t;}
@@ -290,8 +354,16 @@ async function process(q,pair,p){
   jobs.push(job);store.set('browserJobs',jobs);
   return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\nالخطوات: أفتح الموقع، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».\nملحوظة: التنفيذ الحي محتاج متصفح شغال على جهازك أو خدمة متصفح، هنا بتتجهز وتتتابع.',pair);}
  if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);const j=jobs[jobs.length-1];
-  if(j){j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);}
-  return reply(j?'وافقت يا صاحبي، المهمة جاهزة للتنفيذ أول ما المتصفح يشتغل.':'مفيش مهمة متصفح مستنية يا صاحبي.',pair);}
+  if(!j)return reply('مفيش مهمة متصفح مستنية يا صاحبي.',pair);
+  j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);
+  const url=(j.goal.match(/https?:\/\/[^\s]+/)||[])[0];
+  if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['بيفتح الموقع','بينفذ الخطوات المعتمدة','بيصور النتيجة'],async()=>{
+   const r=await workerCall('/browser-task',null,{url,steps:[],approved:true},180000);const res=await r.json();
+   const wrap=document.createElement('div');
+   if(res.screenshot_b64){const img=document.createElement('img');img.className='prev';
+    img.src='data:image/png;base64,'+res.screenshot_b64;wrap.appendChild(img);}
+   return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
+  return reply('وافقت يا صاحبي، المهمة جاهزة. التنفيذ الحي محتاج جهاز الكلود مربوط من ➕ ← 🖥️ ورابط الموقع في المهمة.',pair);}
  if(/الغي مهمة المتصفح|إلغاء مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);jobs.pop();store.set('browserJobs',jobs);
   return reply('لغيت مهمة المتصفح يا صاحبي.',pair);}
  if(/اعرض مهام المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);
@@ -339,15 +411,15 @@ async function process(q,pair,p){
   if(window.Notification&&Notification.permission==='default')Notification.requestPermission();
   return reply('هفكرك بعد '+mins+' دقيقة يا صاحبي، بس خلي الصفحة مفتوحة عشان التذكير يوصل.',pair);}
  if(/اعرض الحالة|الحالة/.test(q)){const cfg=store.get('brain',{});
-  return reply('أنا شغال من GitHub يا صاحبي.\nالذاكرة: '+store.get('memory',[]).length+' حاجة\nالمهام: '+store.get('tasks',[]).length+'\nالمهارات المتعلمة: '+store.get('skills',[]).length+'\nالخزنة: '+store.get('vault',[]).length+' ملف\nالمخ المحلي: '+(cfg.ollama?'متظبط على '+cfg.ollama:'مش مربوط')+'\nمفتاح المستشار: '+(cfg.key?'محفوظ في متصفحك بس':'مش مربوط')+'\nالسيرفر السحابي: '+(store.get('cloud',{}).url?'مربوط ☁️ بيشتغل وجهازك مقفول':'مش مربوط — من ➕ ← ☁️ السيرفر السحابي'),pair);}
+  return reply('أنا شغال من GitHub يا صاحبي.\nالذاكرة: '+store.get('memory',[]).length+' حاجة\nالمهام: '+store.get('tasks',[]).length+'\nالمهارات المتعلمة: '+store.get('skills',[]).length+'\nالخزنة: '+store.get('vault',[]).length+' ملف\nالمخ المحلي: '+(cfg.ollama?'متظبط على '+cfg.ollama:'مش مربوط')+'\nمفتاح المستشار: '+(cfg.key?'محفوظ في متصفحك بس':'مش مربوط')+'\nالسيرفر السحابي: '+(store.get('cloud',{}).url?'مربوط ☁️ بيشتغل وجهازك مقفول':'مش مربوط — من ➕ ← ☁️ السيرفر السحابي')+'\nجهاز الكلود: '+(workerCfg()?'مربوط 🖥️ الأدوات التقيلة شغالة بره جهازك':'مش مربوط — من ➕ ← 🖥️ جهاز الكلود'),pair);}
  if(/اعرض الخزنة|الخزنة/.test(q)){const v=store.get('vault',[]);
   return reply(v.length?'ملفات الخزنة يا صاحبي:\n'+v.map(x=>'• '+x.name+' ('+Math.round(x.size/1024)+' كيلوبايت)').join('\n'):'الخزنة فاضية يا صاحبي، اعمل ملف وهتلاقيه هنا.',pair);}
  if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه|قدراتك|مساعدة/.test(q))
-  return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• مستشار عقارات: فرز إعلانات وترتيب واستشارة قانونية من ➕\n• أتصل بمخ محلي Ollama أو سيرفر سحابي فيه مستشارين احتياطي كتير عشان الشغل ما يقفش',pair);
+  return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• مستشار عقارات: فرز إعلانات وترتيب واستشارة قانونية من ➕\n• أتصل بمخ محلي Ollama أو سيرفر سحابي فيه مستشارين احتياطي كتير عشان الشغل ما يقفش\n• جهاز كلود للأدوات التقيلة: قص خلفية ISNet، تفريغ فيديو، مونتاج، موظف متصفح — من ➕ ← 🖥️',pair);
  if(yt){const url=yt[0];const vids=store.get('videos',[]);vids.push({url,at:new Date().toISOString()});store.set('videos',vids);
   return taskReply('بيحلل الفيديو',['بيجيب بيانات الفيديو','بيحفظه في ذاكرة الفيديو'],async()=>{
    let title='';try{const r=await fetchT('https://noembed.com/embed?url='+encodeURIComponent(url),{},8000);const j=await r.json();title=j.title||'';}catch(e){}
-   const vv=store.get('videos',[]);if(vv.length){vv[vv.length-1].title=title;store.set('videos',vv);}return 'حفظت الفيديو يا صاحبي'+(title?': «'+title+'»':'')+'\nالتفريغ الكامل بالنص محتاج محرك تفريغ (Whisper المحلي أو المستشار) — أول ما يتربط هفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة من غير ما نرجع للرابط.';},pair);}
+   const vv=store.get('videos',[]);if(vv.length){vv[vv.length-1].title=title;store.set('videos',vv);}if(workerCfg()){const r=await workerCall('/video-analyze',null,{url,frames:8},900000);const res=await r.json();const vv2=store.get('videos',[]);if(vv2.length){vv2[vv2.length-1].transcript=res.transcript.timestamped;store.set('videos',vv2);}const blob=new Blob([res.transcript.timestamped],{type:'text/plain;charset=utf-8'});const wrap=document.createElement('div');wrap.append(downloadCard('تفريغ-الفيديو.txt',blob));return {text:'حللت الفيديو على جهاز الكلود يا صاحبي 🖥️ التفريغ الكامل بالتوقيتات محفوظ في ذاكرة الفيديو:\n'+res.transcript.timestamped.slice(0,1500),node:wrap};}return 'حفظت الفيديو يا صاحبي'+(title?': «'+title+'»':'')+'\nالتفريغ الكامل محتاج جهاز الكلود (Whisper) — اربطه من ➕ ← 🖥️ وأفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة من غير ما نرجع للرابط.';},pair);}
  if(/عقارات|مستشار عقاري|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|تنازل/.test(q)&&!/تعليق صوتي|تعليق صوتى/.test(q))return reReply(q,pair);
  if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q)&&!/ملف|جدول/.test(q))
   return reply('تحليل الشارت يا صاحبي:\n• الاتجاه العام: حدده من القمم والقيعان على الإطار الأكبر\n• الدعم والمقاومة: أقرب مستويات لمسها السعر أكتر من مرة\n• السيناريو الأقرب: استمرار الاتجاه لو كسر المقاومة بثبات، وانعكاس لو فقد الدعم\n• إدارة المخاطرة: ما تخاطرش بأكتر من ١-٢٪ في الصفقة\nارفع صورة الشارت وأنا أقرأ ألوانه واتجاهه من الصورة نفسها.\n⚠️ ده تحليل تعليمي مش نصيحة مالية.',pair);
@@ -363,7 +435,9 @@ async function process(q,pair,p){
    const j=await cloudCall('schedule',{topic,hour,daily:true,email:true});
    return j&&j.text?j.text:'السيرفر السحابي مش مربوط يا صاحبي. دوس ➕ ← ☁️ السيرفر السحابي وحط الرابط، وبعدها أجدول لك الشغل ويتنفذ حتى وجهازك مقفول.';},pair);}
  if(/ملف ورد|ملف وورد|شيت|إكسيل|اكسيل|بوربوينت|باوربوينت|جدول|pdf/i.test(q))return office(q,pair);
- if(/علّي الجودة|علي الجودة|غير الخلفية|قص مربع|اكتب عليها|عدّل الصورة|عدل الصورة/.test(q))return imageOp(q,pair);
+ if(/فرّغ|فرغ|تفريغ|اكتب اللي اتقال/.test(q)&&workerCfg())return workerTranscribe(q,pair);
+ if(/مونتاج|قص الفيديو|اجمع الفيديو/.test(q)&&workerCfg())return workerMontage(q,pair);
+ if(/علّي الجودة|علي الجودة|غير الخلفية|قص مربع|اكتب عليها|عدّل الصورة|عدل الصورة/.test(q))return (workerCfg()&&lastImage&&!/مربع|اكتب عليها/.test(q))?workerImageOp(q,pair):imageOp(q,pair);
  if(/ابحث عن|دور على|أخبار|اخبار/.test(q))return searchReply(q,pair);
  if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return reply(pick('hi',['أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.','الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟','تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟','بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟','أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.']),pair);
  const brain=await brainReply(q,pair);if(brain)return brain;
@@ -404,6 +478,13 @@ document.getElementById('mCloud').onclick=()=>{menu.style.display='none';const c
  const token=prompt('كلمة سر السيرفر (SHARED_SECRET) أو سيبها فاضية:',c.token||'');if(token===null)return;
  store.set('cloud',{url:url.trim(),token:token.trim()});
  reply(url.trim()?'تمام يا صاحبي، السيرفر السحابي اتربط ☁️ دلوقتي الشغل المجدول بيتنفذ حتى وجهازك مقفول، وقولي «جدول أخبار الدهب كل يوم الساعة ٩» وأنا أظبطه.':'فصلت السيرفر السحابي يا صاحبي.');};
+document.getElementById('mWorker').onclick=()=>{menu.style.display='none';const w=store.get('worker',{});
+ const url=prompt('رابط جهاز الكلود الأساسي (أو رابط واجهة Cloudflare الصاحية دايمًا) أو سيبه فاضي:',w.url||'');if(url===null)return;
+ const token=prompt('كلمة سر جهاز الكلود (WORKER_SECRET) أو سيبها فاضية:',w.token||'');if(token===null)return;
+ const url2=prompt('رابط جهاز الكلود الاحتياطي (اختياري، عشان واحد يبقى صاحي دايمًا) أو سيبه فاضي:',w.url2||'');if(url2===null)return;
+ store.set('worker',{url:url.trim(),token:token.trim(),url2:url2.trim(),token2:token.trim()});
+ workerWarmup();
+ reply(url.trim()?'تمام يا صاحبي، جهاز الكلود اتربط 🖥️'+(url2.trim()?' ومعاه احتياطي، واحد فيهم صاحي دايمًا.':'')+' قص الخلفية والتفريغ والمونتاج وموظف المتصفح بيشتغلوا بره جهازك. جرّب: ارفع صورة وقولي «غير الخلفية».':'فصلت جهاز الكلود يا صاحبي.');};
 document.getElementById('mRE').onclick=()=>{menu.style.display='none';
  const cur=store.get('reData','')||'';
  const data=prompt('🏢 مستشار عقارات يا صاحبي\nعندك داتا '+Math.round(cur.length/1024)+' كيلوبايت (~'+reListings().length+' إعلان).\nالصق إعلانات جديدة (واتساب أو نص) وهتتضاف بعد التنضيف، أو اكتب «استبدال:» قبلها لاستبدال الكل، أو «مسح» لمسح الداتا:','');
@@ -425,6 +506,7 @@ async function startRec(){try{recStream=await navigator.mediaDevices.getUserMedi
 document.getElementById('mStart').onclick=startRec;
 document.getElementById('mAgain').onclick=()=>{document.getElementById('prev').innerHTML='';startRec();};
 document.getElementById('mStop').onclick=()=>recorder&&recorder.stop();
+workerWarmup();
 document.getElementById('mAdd').onclick=()=>{modal.style.display='none';if(!recBlob)return;
  const pair={q:'ريكورد'};pair.userEl=add('🎙️ ريكورد','me',pair);
  const d=add('الريكورد اتضاف يا صاحبي. اكتب «اتدرب على نطقي» وأحفظه في ملف نطقك، أو اسمعه هنا.','bot',pair);pair.botEl=d;
