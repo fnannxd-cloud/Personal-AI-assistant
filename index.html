@@ -45,27 +45,99 @@ function confirmDelete(pair){const keep=prompt('أمسح الرسالة وردي
  if(keep===null)return;if(keep.trim()){const m=store.get('memory',[]);m.push(keep.trim());store.set('memory',m);}
  if(pair){pair.userEl&&pair.userEl.remove();pair.botEl&&pair.botEl.remove();}}
 function add(t,who,pair){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);addTools(d,pair||{},who==='bot');scroll();return d;}
-function normQ(q){return String(q||'').replace(/[\u064B-\u0652]/g,'').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/إ|أ|آ/g,'ا').replace(/ؤ/g,'و').replace(/ئ/g,'ي');}
-function isBgOp(q){const n=normQ(q);
- return /(غير|بدل|شيل|احذف|امسح|استبدل)(لي|لنا|لها|له)?\s*(ال)?خلفيه/.test(n)
-  ||/خلفيه\s*(جديده|بيضا|بيضاء|سودا|سوداء|شفافه|استوديو|زرقا|حمرا|خضرا)/.test(n);}
-function isImageOp(q){const n=normQ(q);
- if(isBgOp(q))return true; /* الخلفية لها الأولوية على التحسين لو الاتنين اتقالوا */
- return /(علي|على|زود|حسن|تحسين|ارفع).{0,12}(الجوده|جوده الصوره)|قص مربع|اكتب عليها|عدل الصوره|حسن الصوره|نضف الصوره/.test(n);}
-function guessLabel(q){q=q||'';
- if(/جدول/.test(q)&&/الساعة|أخبار/.test(q))return 'بيجدول الشغل على السيرفر السحابي…';
- if(/جدول/.test(q))return 'بيجهّز الجدول في ملف مؤطّر…';
- if(/ملف ورد|ملف وورد/.test(q))return 'بيجهّز ملف الوورد…';
- if(/إكسيل|اكسيل|شيت/.test(q))return 'بيجهّز شيت الإكسيل…';
- if(/بوربوينت|باوربوينت|عرض/.test(q))return 'بيجهّز العرض…';
- if(/pdf/i.test(q))return 'بيجهّز الـ PDF…';
- if(/تعليق صوتي|تعليق صوتى/.test(q))return 'بيسجّل التعليق الصوتي…';
- if(/مونتاج|قص الفيديو/.test(q))return 'بيعمل مونتاج على جهاز الكلود…';
- if(/فرّغ|تفريغ/.test(q))return 'بيفرّغ على جهاز الكلود…';
- if(/صورة|خلفية|جودة|الجوده/.test(normQ(q)))return 'بيشتغل على الصورة…';
- if(/ابحث|أخبار|اخبار|دور على/.test(q))return 'بيبحث دلوقتي…';
- if(/عقار|شقة|فيلا|إيجار|تمليك|مدينتي|الرحاب/.test(q))return 'بيفرز الإعلانات…';
- if(/فيديو|youtube|youtu/.test(q))return 'بيحلل الفيديو…';
+/* ---------- طبقة فهم عربي مرنة: لهجات + أخطاء إملائية + كلمات ناقصة ----------
+   المستخدم ممكن يكتب بأي لهجة، كلمة ناقصة أو غلط، ولزق ضمير (غيرلى/اعملى).
+   بنطبّع النص، نشيل اللواحق، ونطابق بمرادفات + مسافة تحرير + بداية الكلمة. */
+function normQ(q){return String(q||'')
+ .replace(/[\u064B-\u0652\u0640]/g,'')
+ .replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+ .replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/[إأآ]/g,'ا')
+ .replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/گ/g,'ك').replace(/ڤ/g,'ف')
+ .replace(/(.)\1{2,}/g,'$1') /* تكرار حروف للمبالغة: جميييل -> جميل */
+ .toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').replace(/\s+/g,' ').trim();}
+function squashTok(t){return t.replace(/(.)\1+/g,'$1');}
+function stemTok(t){let s=t;
+ s=s.replace(/^(وال|فال|بال|كال|لل|ال)/,'');
+ if(s.length>=6)s=s.replace(/^و/,''); /* و العطف بس، عشان فرغلي ما تبقاش رغ */
+ /* ضمائر ملزوقة: غيرلى/اعملى/فرغلي/سجلنا/حطها */
+ s=s.replace(/(لنا|لي|لها|له|لكم|لك|نا|ها|هم|كم|ني)$/,'');
+ if(s.length>3)s=s.replace(/(ي|ه|ك)$/,'');
+ return s.length>=2?s:t;}
+function editDist(a,b){if(Math.abs(a.length-b.length)>2)return 9;
+ const m=a.length,n=b.length;let prev=[...Array(n+1).keys()];
+ for(let i=1;i<=m;i++){const cur=[i];
+  for(let j=1;j<=n;j++)cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
+  prev=cur;}
+ return prev[n];}
+function tokScore(tok,key){ /* 5 تطابق، 4 جذر، 3 خطأ إملائي، 2.5 كلمة ناقصة */
+ const k=normQ(key);if(!tok||!k)return 0;
+ if(tok===k)return 5;
+ const st=stemTok(tok),sk=stemTok(k);
+ if(st===sk&&st.length>=2)return 4;
+ if(squashTok(tok)===squashTok(k))return 3.5;
+ const d=editDist(st,sk);
+ if(d===1&&sk.length>=4)return 3;
+ if(d===2&&sk.length>=7)return 2.5;
+ if(Math.min(st.length,sk.length)>=3&&(sk.startsWith(st)||st.startsWith(sk)))return 2.5;
+ return 0;}
+const ACTION_VERBS=['اعمل','سوي','جهز','حضر','انشئ','اكتب','غير','بدل','شيل','احذف','امسح','حسن','علي','زود','ارفع','فرغ','سجل','ابحث','دور','افتكر','احفظ','ضيف','جدول','حلل','ارسم','قص','اجمع','ركب','لخص','حول','عدل','نضف','علمني','درب','فكرني','ذكرني','عايز','عاوز','بدي','ابغي','حابب','نفسي','ودي','بغيت','خليني','هات','جيب','طلع','نزل'];
+const INTENTS=[
+ {id:'bg',label:'بيغير الخلفية…',phrases:['غير الخلفيه','بدل الخلفيه','شيل الخلفيه','خلفيه جديده','خلفيه بيضا','خلفيه شفافه','خلفيه استوديو'],keys:['خلفيه','خلفية','باك جراوند','background']},
+ {id:'enhance',label:'بيعلي جودة الصورة…',phrases:['علي الجوده','على الجوده','حسن الصوره','نضف الصوره','عدل الصوره'],keys:['جوده','تحسين','توضيح','شارب','ريزولوشن']},
+ {id:'word',label:'بيجهّز ملف الوورد…',phrases:['ملف ورد','ملف وورد','مستند ورد'],keys:['وورد','ورد','word','دوكس','docx','مستند']},
+ {id:'excel',label:'بيجهّز شيت الإكسيل…',phrases:['شيت اكسيل','ملف اكسيل'],keys:['اكسيل','اكسل','excel','xlsx','شيت','سبريدشيت']},
+ {id:'ppt',label:'بيجهّز العرض…',phrases:['عرض تقديمي','ملف بوربوينت'],keys:['بوربوينت','باوربوينت','بور بوينت','powerpoint','pptx','سلايدات','شرايح']},
+ {id:'pdf',label:'بيجهّز الـ PDF…',phrases:['ملف pdf','حول pdf'],keys:['pdf','بي دي اف']},
+ {id:'table',label:'بيجهّز الجدول في ملف مؤطّر…',phrases:['جدول اسعار','اعمل جدول'],keys:['جدول','جداول','قايمه اسعار']},
+ {id:'voiceover',label:'بيسجّل التعليق الصوتي…',phrases:['تعليق صوتي','فويس اوفر','سجل صوت','اقرا بصوت','سمعني صوت'],keys:['تعليق','فويس','اوفر','نطق']},
+ {id:'transcribe',label:'بيفرّغ الصوت والفيديو…',phrases:['فرغ الفيديو','اكتب اللي اتقال','حول الصوت لكتابه','تفريغ صوتي'],keys:['فرغ','تفريغ','ترانسكربت','مفرغ']},
+ {id:'montage',label:'بيعمل مونتاج…',phrases:['قص الفيديو','اجمع الفيديو','ركب فيديو','حط ترجمه علي الفيديو'],keys:['مونتاج','مونتاجي','ايديت فيديو']},
+ {id:'schedule',label:'بيجدول الشغل على السيرفر السحابي…',phrases:['كل يوم الساعه','كل ساعه','جدول اخبار','ابعتلي كل يوم'],keys:['جدوله','مجدول','يوميا','اسبوعيا','كل يوم']},
+ {id:'search',label:'بيبحث دلوقتي…',phrases:['ابحث عن','دور علي','دور على','جيبلي اخبار','اخر اخبار'],keys:['ابحث','بحث','اخبار','دور','سرش','search']},
+ {id:'remember',label:'بيحفظ في الذاكرة…',phrases:['افتكر ان','احفظ ان','خليك فاكر'],keys:['افتكر','احفظ','خزن','سجل عندك']},
+ {id:'tasks',label:'بيظبط المهام…',phrases:['ضيف مهمه','اعمل مهمه','اعرض المهام'],keys:['مهمه','مهام','تاسك','تودو']},
+ {id:'reminder',label:'بيظبط التذكير…',phrases:['فكرني بعد','ذكرني بعد'],keys:['فكرني','ذكرني','تذكير','نبهني']},
+ {id:'training',label:'بيتعلم منك…',phrases:['اتدرب علي','علم نفسك','خد دي اتعلمها'],keys:['اتدرب','تدريب','اتعلم','درب','مهاراتي']},
+ {id:'video',label:'بيحلل الفيديو…',phrases:['حلل الفيديو','شوف الفيديو','رابط فيديو'],keys:['يوتيوب','youtube','فيديو']},
+ {id:'chart',label:'بيحلل الشارت…',phrases:['تحليل فني','حلل الشارت','سعر الدهب'],keys:['شارت','دهب','ذهب','بيتكوين','كريبتو','عملات رقميه','تداول']},
+ {id:'realestate',label:'بيفرز الإعلانات…',phrases:['مستشار عقارات','شقه للايجار','شقه للبيع'],keys:['عقار','عقارات','شقه','فيلا','ايجار','تمليك','مدينتي','الرحاب','تنازل','دوبلكس','بنتهاوس']}
+];
+function classifyIntent(q){
+ const n=normQ(q),toks=n?n.split(' '):[];
+ const scored=INTENTS.map(it=>{
+  let score=0;
+  for(const ph of it.phrases){const pn=normQ(ph);
+   if(n.includes(pn)){score=Math.max(score,10);continue;}
+   const pw=pn.split(' '); /* عبارة بكلمات غلط/ناقصة: غيرلى الخلفيه */
+   for(let i=0;i+pw.length<=toks.length;i++)
+    if(pw.every((w,j)=>tokScore(toks[i+j],w)>=3))score=Math.max(score,10);}
+  for(const key of it.keys){const kn=normQ(key);
+   if(kn.includes(' ')){if(n.includes(kn))score+=6;continue;}
+   let best=0;for(const t of toks)best=Math.max(best,tokScore(t,kn));
+   score+=best;}
+  return {id:it.id,label:it.label,score};}).sort((a,b)=>b.score-a.score);
+ const top=scored[0]||{id:null,score:0},second=scored[1]||{score:0};
+ const hasVerb=toks.some(t=>ACTION_VERBS.some(v=>tokScore(t,v)>=3));
+ /* جدول + وقت/أخبار = جدولة مش جدول ورقي */
+ if(top.id==='table'&&/(كل يوم|كل ساعه|الساعه|يوميا)/.test(n)){
+  const s=scored.find(x=>x.id==='schedule');if(s){s.score=top.score+5;scored.sort((a,b)=>b.score-a.score);}}
+ /* فعل صريح بيحسم: ابحث عن الدهب = بحث مش شارت، فرغ الفيديو = تفريغ */
+ const stems=toks.map(stemTok);
+ const boost=(id,amt)=>{const s=scored.find(x=>x.id===id);if(s)s.score+=amt;};
+ if(stems.some(t=>['ابحث','دور','سرش'].includes(t)))boost('search',8);
+ if(stems.includes('فرغ'))boost('transcribe',8);
+ scored.sort((a,b)=>b.score-a.score);
+ const best=scored[0],runner=scored[1]||{score:0};
+ return {intent:best.id,label:best.label,score:best.score,second:runner.score,
+  confident:best.score>=8||(best.score>=5&&best.score>=runner.score+2),
+  actionable:hasVerb||best.score>=3,hasVerb,normalized:n,tokens:toks,ranked:scored.slice(0,3)};}
+function isBgOp(q){const c=classifyIntent(q);return c.intent==='bg'&&c.score>=4;}
+function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
+ if(c.intent==='bg'&&c.score>=4)return true; /* الخلفية لها الأولوية على التحسين */
+ if(c.intent==='enhance'&&c.score>=4)return true;
+ return /قص مربع|اكتب عليها/.test(n);}
+function guessLabel(q){const c=classifyIntent(q||'');
+ if(c.score>=4&&c.label)return c.label;
  return 'بيجهّز الرد…';}
 function createPending(pair,label){const d=document.createElement('div');d.className='msg bot';chat.appendChild(d);
  const p={el:d,pair:pair||{},label:label||'بيجهّز الرد…',pct:5,cancelled:false,controller:null,finished:false};
@@ -123,29 +195,33 @@ async function makePptx(title,bullets){const pptx=new PptxGenJS();pptx.rtlMode=t
  const s2=pptx.addSlide();s2.addText(title,{x:0.5,y:0.3,w:9,h:0.8,fontSize:28,bold:true,color:'0B6E5D',align:'right'});
  s2.addText(bullets.map(b=>({text:b,options:{bullet:true,breakLine:true}})),{x:0.5,y:1.3,w:9,h:4,fontSize:20,align:'right'});
  return pptx.write({outputType:'blob'});}
-function topicOf(q){let m=q.match(/عن\s+"?([^"]+)"?$/)||q.match(/عن\s+(.+)/)||q.match(/لـ\s*(.+)/);return (m?m[1]:q).replace(/وحط.*|مع إطار.*|بإطار.*/g,'').trim()||'موضوع جديد';}
-async function office(q,pair){const framed=/إطار|اطار|برواز/.test(q);const quoted=q.match(/"([^"]+)"/);
- if(/جدول/.test(q)){const topic=topicOf(q);
+function topicOf(q){let m=q.match(/عن\s+"?([^"]+)"?$/)||q.match(/عن\s+(.+)/)||q.match(/لـ\s*(.+)/);
+ let t=(m?m[1]:q).replace(/وحط.*|مع إطار.*|بإطار.*|وحطلي.*|حطلي إطار.*/g,'');
+ t=t.replace(/^(اعملي|اعملى|اعمل|سوي|سوّي|جهزلي|جهز|حضرلي|حضر|انشئ|اكتبلي|اكتب)\s+/,'')
+    .replace(/^(ملف\s+)?(وورد|ورد|اكسيل|اكسل|بوربوينت|باوربوينت|شيت|جدول|عرض تقديمي|pdf)\s*/i,'').trim();
+ return t||'موضوع جديد';}
+async function office(q,pair,hint){const framed=/اطار|برواز/.test(normQ(q))||hint==='table';const quoted=q.match(/"([^"]+)"/);
+ if(hint==='table'||/جدول/.test(normQ(q))){const topic=topicOf(q);
   return taskReply('بيجهّز الجدول في ملف مؤطّر',['بيجمع البيانات','بيرتب الجدول','بيحط الإطار'],async()=>{
    const rows=[['البند','القيمة','ملاحظة'],[topic,'—','عدّل القيم من الملف'],['بند ٢','—',''],['بند ٣','—','']];
    const blob=await makeDocx('جدول '+topic,['جدول منظم عن '+topic+' — املأ القيم حسب بياناتك يا صاحبي.'],rows,true);
    const wrap=document.createElement('div');wrap.append(downloadCard('جدول-'+topic+'.docx',blob),pdfTwin('جدول '+topic,rows));
    return {text:'الجدول جاهز في ملف ورد مؤطّر يا صاحبي، ومعاه نسخة PDF بنفس الشكل.',node:wrap};},pair);}
- if(/إكسيل|اكسيل|xlsx|شيت/.test(q)){const topic=topicOf(q);
+ if(hint==='excel'||/اكسيل|xlsx|شيت/.test(normQ(q))){const topic=topicOf(q);
   return taskReply('بيجهّز شيت الإكسيل',['بيبني الجدول','بيضيف الصيغ'],async()=>{
    const rows=[['البند','المبلغ'],['بند ١',0],['بند ٢',0],['الإجمالي','=SUM(B2:B3)']];
    return {text:'شيت الإكسيل جاهز يا صاحبي، فيه صيغة إجمالي شغالة.',node:downloadCard(topic+'.xlsx',makeXlsx(topic,rows))};},pair);}
- if(/بوربوينت|باوربوينت|عرض|pptx/.test(q)){const topic=topicOf(q);
+ if(hint==='ppt'||/بوربوينت|باوربوينت|pptx/.test(normQ(q))){const topic=topicOf(q);
   return taskReply('بيجهّز العرض',['بيعمل الشريحة الأولى','بيكتب النقاط'],async()=>{
    const blob=await makePptx(topic,['مقدمة عن '+topic,'أهم النقاط','أمثلة عملية','الخلاصة والخطوات الجاية']);
    return {text:'العرض جاهز يا صاحبي.',node:downloadCard(topic+'.pptx',blob)};},pair);}
- if(/pdf/i.test(q)){const topic=topicOf(q);
+ if(hint==='pdf'||/pdf/i.test(q)){const topic=topicOf(q);
   return taskReply('بيجهّز الـ PDF',['بيكتب المحتوى','بيحوّل PDF'],async()=>{
    const html='<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+esc(topic)+'</title></head><body style="font-family:sans-serif;padding:40px"><h1>'+esc(topic)+'</h1><p>ملف عن '+esc(topic)+'.</p><script>window.onload=()=>window.print()<\/script></body></html>';
    return {text:'ملف الـ PDF جاهز للطباعة/الحفظ يا صاحبي، افتحه واختر حفظ كـ PDF.',node:downloadCard(topic+'.html',new Blob([html],{type:'text/html'}),'افتح واحفظ PDF')};},pair);}
  const topic=topicOf(q);
  return taskReply('بيجهّز ملف الوورد',['بيكتب المحتوى','بينسّق الصفحة'+(framed?' والإطار':'')],async()=>{
-  if(quoted&&/اكتب|حط/.test(q)){const blob=await makeDocx(quoted[1],[],null,framed);
+  if(quoted&&/(اكتب|حط|سجل|انسخ)/.test(normQ(q))){const blob=await makeDocx(quoted[1],[],null,framed);
    return {text:'الملف جاهز يا صاحبي، فيه الجملة اللي طلبتها بالظبط من غير زيادات.',node:downloadCard(quoted[1].slice(0,40)+'.docx',blob)};}
   const blob=await makeDocx(topic,['مقدمة: '+topic+' من المواضيع المهمة اللي تستاهل فهم كويس وتطبيق عملي.','أهم النقاط: ابدأ بالأساسيات، طبّق خطوة خطوة، وراجع نتيجتك أول بأول.','خطة عملية: حدد هدفك، قسمه لخطوات صغيرة، ونفذ كل يوم جزء.','خاتمة: الاستمرارية أهم من الحماس المؤقت يا صاحبي.'],
    [['الخطوة','الوصف'],['١','الفهم'],['٢','التطبيق'],['٣','المراجعة']],framed);
@@ -383,25 +459,27 @@ async function cloudCall(action,data){const c=store.get('cloud',{});if(!c.url)re
  try{const r=await fetchT(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
   body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))},25000);
   if(!r.ok)return null;const j=await r.json();return j&&j.ok!==false?j:null;}catch(e){return null;}}
-async function brainReply(q,pair){const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقة|فيلا|إيجار|تمليك|مدينتي|الرحاب/.test(q)?(store.get('reData','')||''):''});
- if(cloud&&cloud.text)return reply(tidyReply(cloud.text,q),pair);
+async function advisorText(q){const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقه|فيلا|ايجار|تمليك|مدينتي|الرحاب/.test(normQ(q))?(store.get('reData','')||''):''});
+ if(cloud&&cloud.text)return cloud.text;
  const cfg=store.get('brain',{});
  if(cfg.ollama){try{const r=await fetchT(cfg.ollama.replace(/\/$/,'')+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({model:cfg.model||'qwen2.5:3b',stream:false,messages:[{role:'system',content:PERSONA},{role:'user',content:q}]})},25000);
-   if(r.ok){const j=await r.json();return reply(tidyReply(j.message.content,q),pair);}}catch(e){}}
+   if(r.ok){const j=await r.json();return j.message.content;}}catch(e){}}
  if(cfg.key){const keys=cfg.key.split(/[,;\n]/).map(k=>k.trim()).filter(Boolean);
   const models=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'];
   for(const key of keys){let quota=false;
    for(const model of models){try{const r=await fetchT('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),
     {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:PERSONA+'\n\nصاحبك بيقول: '+q}]}]})},20000);
-    if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.[0]?.text;if(t)return reply(tidyReply(t,q),pair);}
+    if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.[0]?.text;if(t)return t;}
     const e=await r.json().catch(()=>({}));const msg=e.error?.message||'';
     const sug=msg.match(/models\/(gemini-[\w.-]+)/i);if(sug&&!models.includes(sug[1]))models.push(sug[1]);
     if(r.status===429||/RESOURCE_EXHAUSTED/.test(msg)){quota=true;break;}
    }catch(e){}}
    if(!quota)break;}}
  return null;}
-async function searchReply(q,pair){const topic=q.replace(/ابحث عن|دور على|أخبار|اخبار/g,'').trim();
+async function brainReply(q,pair){const t=await advisorText(q);return t?reply(tidyReply(t,q),pair):null;}
+function advisorConnected(){const c=store.get('cloud',{}),b=store.get('brain',{});return !!(c.url||b.ollama||b.key);}
+async function searchReply(q,pair){const topic=q.replace(/ابحثلي عن|ابحث عن|دورلي على|دور على|دور علي|جيبلي|هاتلي|أخبار|اخبار|سرش عن/g,'').trim()||q;
  return taskReply('بيبحث دلوقتي',['بيسأل محرك البحث','بيجمع النتيجة'],async()=>{
   try{const r=await fetchT('https://api.duckduckgo.com/?q='+encodeURIComponent(topic)+'&format=json&no_html=1',{},12000);
    const j=await r.json();if(j.AbstractText)return 'لقيت ده يا صاحبي:\n'+j.AbstractText+(j.AbstractURL?'\nالمصدر: '+j.AbstractURL:'');}catch(e){}
@@ -455,6 +533,78 @@ function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
 function logLearn(q,pair){if(store.get('learnAuto',true)===false)return;
  const log=store.get('learnLog',[]);log.push({q,at:new Date().toISOString()});
  store.set('learnLog',log.slice(-200));}
+/* تنفيذ النية المفهومة مهما كانت اللهجة/الإملاء — من غير رد عام لطلب قابل للتنفيذ */
+async function executeIntent(intent,q,pair){
+ const n=normQ(q);
+ switch(intent){
+  case 'bg': case 'enhance':
+   if(workerCfg()&&lastImage)return workerImageOp(q,pair);
+   return imageOp(q,pair);
+  case 'word': case 'excel': case 'ppt': case 'pdf': case 'table':
+   return office(q,pair,intent);
+  case 'voiceover':{
+   const quoted=q.match(/"([^"]+)"/);
+   const topic=q.replace(/اعملي|اعملى|اعمل|سوي|جهزلي|جهز|تعليق صوتي|تعليق صوتى|فويس أوفر|فويس اوفر|سجل صوت|سجلي صوت|اقرا بصوت|لإعلان|لاعلان|عن/g,'').trim();
+   const script=quoted?quoted[1]:('لو بتدور على حاجة مميزة يا صاحبي، يبقى '+(topic||'العرض ده')+' معمول علشانك. فرصة حقيقية ما تتفوتش، تواصل معانا دلوقتي واحجز معاينتك.');
+   const rate=/ابطا/.test(n)?0.85:/اسرع/.test(n)?1.15:1;
+   if(workerCfg())return workerVoiceover(script,rate,pair);
+   const u=new SpeechSynthesisUtterance(script);u.lang='ar-EG';
+   const v=speechSynthesis.getVoices().find(x=>x.lang.startsWith('ar'));if(v)u.voice=v;
+   u.rate=rate;speechSynthesis.speak(u);
+   return reply('التعليق الصوتي شغال يا صاحبي، اسمعه:\n«'+script+'»',pair);}
+  case 'transcribe':
+   if(workerCfg())return workerTranscribe(q,pair);
+   return reply(lastMediaFile?'فهمتك يا صاحبي، عايز تفريغ. التفريغ الكامل بالتوقيتات بيتم على جهاز الكلود — اربطه من ➕ ← 🖥️ وأفرّغه على طول.':'فهمتك يا صاحبي، عايز تفريغ. ارفع الصوت أو الفيديو من ➕ الأول، وجهاز الكلود يكون مربوط من ➕ ← 🖥️.',pair);
+  case 'montage':
+   if(workerCfg())return workerMontage(q,pair);
+   return reply('فهمتك يا صاحبي، عايز مونتاج. ده بيتم على جهاز الكلود — اربطه من ➕ ← 🖥️ وارفع الفيديو وأنا أقص وأركّب.',pair);
+  case 'schedule':{
+   const hour=parseInt((n.match(/الساعه\s*(\d{1,2})/)||n.match(/ساعه\s*(\d{1,2})/)||[])[1]||'9');
+   const topic=q.replace(/جدول|جدّل|كل يوم|الساعة\s*\d{1,2}|ساعة\s*\d{1,2}/g,'').trim()||'الأخبار';
+   return taskReply('بيجدول الشغل على السيرفر السحابي',['بيبعت الجدولة للسحابة'],async()=>{
+    const j=await cloudCall('schedule',{topic,hour,daily:true,email:true});
+    return j&&j.text?j.text:'السيرفر السحابي مش مربوط يا صاحبي. دوس ➕ ← ☁️ السيرفر السحابي وحط الرابط، وبعدها أجدول لك الشغل ويتنفذ حتى وجهازك مقفول.';},pair);}
+  case 'search': return searchReply(q,pair);
+  case 'remember':{
+   const what=q.replace(/افتكر إن|افتكر ان|افتكر|احفظ إن|احفظ ان|احفظ|خليك فاكر/g,'').trim();
+   if(!what)return reply('قولي أفتكر إيه يا صاحبي وأنا أحفظه على طول.',pair);
+   const m=store.get('memory',[]);m.push(what);store.set('memory',m);
+   return reply(pick('mem',['حفظتها يا صاحبي.','تمام يا صاحبي، بقت في ذاكرتي.','اتسجلت يا صاحبي، مش هنساها.']),pair);}
+  case 'tasks':{
+   if(/اعرض|عرض|ايه|شوف/.test(n)){const t=store.get('tasks',[]);
+    return reply(t.length?'مهامك يا صاحبي:\n'+t.map((x,i)=>(i+1)+'. '+x).join('\n'):'مفيش مهام يا صاحبي.',pair);}
+   const t=store.get('tasks',[]);t.push(q.replace(/اعمل مهمة|ضيف مهمة|مهمة جديدة|ضيفلي مهمة/g,'').trim()||q);store.set('tasks',t);
+   return reply('ضفت المهمة يا صاحبي.',pair);}
+  case 'reminder':{
+   const mins=parseInt((n.match(/(\d+)\s*دقيقه/)||[])[1]||'1');
+   const rems=store.get('reminders',[]);rems.push({text:q,at:Date.now()+mins*60000});store.set('reminders',rems);
+   if(window.Notification&&Notification.permission==='default')Notification.requestPermission();
+   return reply('هفكرك بعد '+mins+' دقيقة يا صاحبي، بس خلي الصفحة مفتوحة عشان التذكير يوصل.',pair);}
+  case 'training':{
+   if(/اعرض|مهاراتي/.test(n)){const s=store.get('skills',[]);
+    return reply(s.length?'مهاراتك اللي علمتهالي يا صاحبي:\n'+s.map((x,i)=>(i+1)+'. '+x.title).join('\n'):'لسه ما علمتنيش حاجة يا صاحبي، ابعتلي حاجة واكتب جنبها «اتدرب».',pair);}
+   const skills=store.get('skills',[]);
+   const title=q.replace(/اتدرب|تدريب|اتعلم/g,'').trim().slice(0,80)||'مهارة جديدة';
+   skills.push({title,body:q,at:new Date().toISOString()});store.set('skills',skills);
+   return reply('اتعلمتها يا صاحبي وحفظتها في التدريب المخفي: «'+title+'»',pair);}
+  case 'video':
+   return reply(lastMediaFile?'فهمتك يا صاحبي. قولي «فرغلى الفيديو» وأفرّغه كله بالتوقيتات وأحفظه في ذاكرة الفيديو.':'ابعت رابط الفيديو أو ارفع ملفه من ➕ يا صاحبي، وأنا أحلله وأفرّغه كله بالتوقيتات.',pair);
+  case 'chart':
+   return reply('تحليل الشارت يا صاحبي:\n• الاتجاه العام: حدده من القمم والقيعان على الإطار الأكبر\n• الدعم والمقاومة: أقرب مستويات لمسها السعر أكتر من مرة\n• السيناريو الأقرب: استمرار الاتجاه لو كسر المقاومة بثبات، وانعكاس لو فقد الدعم\n• إدارة المخاطرة: ما تخاطرش بأكتر من ١-٢٪ في الصفقة\nارفع صورة الشارت وأنا أقرأ اتجاهه من الصورة نفسها.\n⚠️ ده تحليل تعليمي مش نصيحة مالية.',pair);
+  case 'realestate': return reReply(q,pair);
+ }
+ return null;}
+/* لو الفهم المحلي مش متأكد والمستشار مربوط: يصنّف النية JSON وننفذ، مش رد عام */
+async function advisorClassify(q){
+ if(!advisorConnected())return null;
+ const ids=INTENTS.map(i=>i.id).join(',');
+ const prompt='صنّف طلب المستخدم العربي ده (ممكن يكون بلهجة أو فيه أخطاء إملائية أو كلمات ناقصة) لواحدة من النوايا دي بس: '+ids+',other\nرجّع JSON بس من غير أي كلام: {"intent":"...","topic":"الموضوع باختصار"}\nالطلب: '+q;
+ try{const t=await advisorText(prompt);if(!t)return null;
+  const m=t.match(/\{[\s\S]*\}/);if(!m)return null;
+  const j=JSON.parse(m[0]);
+  if(j.intent&&INTENTS.some(i=>i.id===j.intent))return j;
+ }catch(e){}
+ return null;}
 async function process(q,pair,p){
  if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
  if(isImageOp(q))return imageOp(q,pair);
@@ -580,6 +730,18 @@ async function process(q,pair,p){
  if(/مونتاج|قص الفيديو|اجمع الفيديو/.test(q)&&workerCfg())return workerMontage(q,pair);
  if(/ابحث عن|دور على|أخبار|اخبار/.test(q))return searchReply(q,pair);
  if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return reply(pick('hi',['أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.','الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟','تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟','بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟','أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.']),pair);
+ /* طبقة الفهم المرنة: طلب قابل للتنفيذ ما يقعش في رد عام أبدًا */
+ const det=classifyIntent(q);
+ const howQuestion=/^(ازاي|كيف|ليه|ليش|شنو|شو يعني)/.test(det.normalized)&&!/(عايز|عاوز|بدي|ابغي|اعملي|سويلي|جهزلي)/.test(det.normalized);
+ if(!howQuestion&&(det.actionable||det.score>=3)){
+  if(det.confident){const done=await executeIntent(det.intent,q,pair);if(done)return done;}
+  const quotedLiteral=/"[^"]+"/.test(q); /* تنفيذ حرفي: ما نسألش المستشار */
+  if(!quotedLiteral){
+   const cls=await advisorClassify(q);
+   if(cls){const q2=cls.topic&&!q.includes(cls.topic)?q+' عن '+cls.topic:q;
+    const done=await executeIntent(cls.intent,q2,pair);if(done)return done;}}
+  if(det.score>=2.5){const done=await executeIntent(det.intent,q,pair);if(done)return done;}
+  return reply('فهمت إنك عايز تنفذ حاجة يا صاحبي، بس دي بالذات مش واضحة لي. قولي بكلمة واحدة: ملف؟ صورة؟ صوت؟ بحث؟ وأنا أنفذ على طول.',pair);}
  const brain=await brainReply(q,pair);if(brain)return brain;
  reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q+'\nلو عايز رد أذكى، اربط المخ المحلي من ➕ أو قولي «ابحث عن» وأنا أدور لك.',pair);}
 function renderStaged(){const bar=document.getElementById('attachBar'),hint=document.getElementById('attachHint');
