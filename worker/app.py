@@ -978,11 +978,12 @@ def voiceover(req: VoiceReq, x_worker_token: str | None = Header(None),
 
 # ---------------- واجهة Gradio (Hugging Face Spaces المجانية) ----------------
 
-# ---------------- أتمتة مدمجة: محرك سير عمل + n8n داخلي اختياري ----------------
+# ---------------- أتمتة مدمجة: محرك سير عمل + n8n داخلي افتراضي ----------------
 # Docker على Hugging Face مدفوع عند المستخدم، فالبديل المجاني طبقتين:
 # ١) محرك سير عمل مدمج هنا دايمًا (خطوات JSON: set/http/delay/condition)
 #    بيتنادى من الشات كـ webhook محمي بتوكن الجهاز، من غير أي حساب إضافي.
-# ٢) n8n حقيقي اختياري جوه نفس الجهاز (N8N_EMBED=1): بينزّل Node 24
+# ٢) n8n حقيقي جوه نفس الجهاز شغال افتراضيًا من أول إقلاع (يتقفل بس
+#    بـ N8N_EMBED=0): بينزّل Node 24
 #    وn8n 2.x بـ npm في مجلد مؤقت وبيشغّله على منفذ داخلي 127.0.0.1:5678،
 #    والشات ينادي Webhook بتاعه من هنا بالتوكن. محرر n8n نفسه مش مكشوف
 #    للإنترنت (أمان)، وسير العمل بيتحفظ مؤقتًا وبيضيع مع إعادة تشغيل
@@ -1126,23 +1127,42 @@ def workflow_list(x_worker_token: str | None = Header(None),
     return {"ok": True, "workflows": sorted(_wf_load())}
 
 
-# --- n8n حقيقي اختياري داخل نفس الجهاز (منفذ داخلي بس) ---
-_N8N = {"proc": None, "state": "off", "error": ""}
+# --- n8n حقيقي داخل نفس الجهاز افتراضيًا (منفذ داخلي بس) ---
+_N8N = {"proc": None, "state": "pending", "error": ""}
 _N8N_LOCK = _threading.Lock()
 N8N_INTERNAL = "http://127.0.0.1:5678"
 
 
+def n8n_embed_enabled():
+    """n8n الحقيقي شغال افتراضيًا من أول إقلاع؛ يتقفل بس صراحةً."""
+    return os.environ.get("N8N_EMBED", "1").strip().lower() not in (
+        "0", "false", "no", "off")
+
+
+_N8N_NOTES = {
+    "pending": "n8n الحقيقي هيبدأ تنزيله في الخلفية من أول إقلاع، والمحرك المدمج بيغطي لحد ما يجهز.",
+    "installing": "n8n الحقيقي بيتنزّل دلوقتي في الخلفية (أول مرة دقايق)، والمحرك المدمج بيغطي لحد ما يجهز.",
+    "starting": "n8n الحقيقي اتنزّل وبيقوم دلوقتي، والمحرك المدمج بيغطي لحد ما يجهز.",
+    "running": "n8n الحقيقي شغال جوه جهاز الكلود ✅",
+    "failed": "تنزيل n8n الحقيقي وقع المرة دي، والمحرك المدمج شغال وبيغطي؛ هيتحاول تاني مع أول طلب أو إعادة تشغيل.",
+    "off": "n8n الحقيقي مقفول بـ N8N_EMBED=0؛ المحرك المدمج شغال.",
+}
+
+
 def n8n_status():
-    if os.environ.get("N8N_EMBED") != "1":
+    if not n8n_embed_enabled():
         return {"ok": True, "embedded": False, "state": "off",
-                "note": "n8n الحقيقي مش مفعّل؛ المحرك المدمج شغال. فعّله بـ N8N_EMBED=1 في أسرار جهاز الكلود."}
+                "note": _N8N_NOTES["off"]}
     try:
         with urllib.request.urlopen(N8N_INTERNAL + "/healthz", timeout=3) as r:
             if r.status == 200:
-                return {"ok": True, "embedded": True, "state": "running"}
+                return {"ok": True, "embedded": True, "state": "running",
+                        "note": _N8N_NOTES["running"]}
     except Exception:
         pass
-    return {"ok": True, "embedded": True, "state": _N8N["state"],
+    state = _N8N["state"]
+    return {"ok": True, "embedded": True, "state": state,
+            "note": _N8N_NOTES.get(state, _N8N_NOTES["pending"]),
             "error": _N8N["error"][:300]}
 
 
@@ -1190,10 +1210,12 @@ def _n8n_install_and_start():
 
 
 def ensure_n8n():
-    if os.environ.get("N8N_EMBED") != "1":
+    """يبدأ تنزيل n8n في الخلفية فورًا (افتراضيًا) من غير تعطيل الجهاز."""
+    if not n8n_embed_enabled():
         return n8n_status()
     with _N8N_LOCK:
-        if _N8N["state"] in ("off", "failed"):
+        if _N8N["state"] in ("pending", "off", "failed"):
+            _N8N["state"] = "installing"
             _threading.Thread(target=_n8n_install_and_start, daemon=True).start()
     return n8n_status()
 
@@ -1205,7 +1227,7 @@ def n8n_webhook(path, payload=None):
         # احتياطي فوري: المحرك المدمج بنفس اسم المسار
         try:
             out = run_workflow(path or "assistant", payload)
-            out["note"] = "n8n الحقيقي لسه " + st["state"] + "، فنفّذت بالمحرك المدمج يا صاحبي."
+            out["note"] = (st.get("note") or "n8n الحقيقي لسه بيجهّز") + " فنفّذت بالمحرك المدمج يا صاحبي."
             return out
         except HTTPException:
             raise HTTPException(503, "n8n الحقيقي لسه بيجهّز (" + st["state"] +
@@ -1233,6 +1255,11 @@ def n8n_webhook(path, payload=None):
 class N8nWebhookReq(BaseModel):
     path: str = "assistant"
     payload: dict = {}
+
+
+@app.on_event("startup")
+def _n8n_autostart():
+    ensure_n8n()  # تنزيل n8n في الخلفية من أول إقلاع، من غير تعطيل
 
 
 @app.get("/n8n/status")
@@ -1536,7 +1563,7 @@ except Exception:
 if __name__ == "__main__":
     import threading
     threading.Thread(target=_warm_browsers, daemon=True).start()
-    ensure_n8n()  # n8n الداخلي الاختياري يجهّز في الخلفية لو مفعّل
+    ensure_n8n()  # n8n الحقيقي ينزّل في الخلفية من أول إقلاع (افتراضيًا)
     if os.environ.get("WORKER_MODE") == "fastapi":
         import uvicorn
         uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
