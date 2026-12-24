@@ -68,3 +68,10 @@
 - الكتالوج مزروع في الشات وجهاز الكلود: Google Workspace (Gmail/Drive/Docs/Sheets/Slides/Calendar/Chat/Tasks)، Canva، Figma، Notion، Slack، Zoom، Asana، monday، ClickUp، Linear، Atlassian، GitHub، GitLab، Sentry، Vercel، Cloudflare، Hugging Face، Supabase، Neon، Airtable، Box، HubSpot، Salesforce، Intercom، Stripe، PayPal، Shopify (بلا رابط عام ثابت)، Square، Zapier. قل «كتالوج الموصلات»، والربط OAuth بموافقة المستخدم لكل خدمة لوحدها.
 - المستشارون الـ13: المجاني فقط افتراضيًا مع تدوير كوتا؛ DeepSeek مدفوع ومعطّل إلا بـ `ALLOW_PAID_ADVISORS=1`.
 - حماية المعلومات: تصنيف عام/شخصي/سر، تنقية إيميلات وأرقام ومفاتيح وتوكنات، سجل `PrivacyAudit`، الشخصي Gemini/المحلي فقط، الأسرار لا تخرج أبدًا، والمفتوح المصدر من غير API معطّل وللعام غير الشخصي فقط بعد التنقية لو فعّله المستخدم صراحة.
+
+## رابط رجوع Canva (Invalid redirect URI)
+Canva بتقبل بس callbacks معتمدة مسبقًا أو `http://127.0.0.1:8765/oauth/callback`
+الشخصي؛ رابط GitHub Pages مش معتمد فبيطلع `Invalid redirect URI`.
+الربط بيبدأ بـ127.0.0.1: بعد الموافقة الصفحة ممكن ما تفتحش، انسخ رابطها
+كله من شريط العنوان والصقه في الشات. التسجيل الديناميكي DCR بيسجّل نفس
+الرابط اللي في رابط الموافقة بالحرف، وعميل قديم برابط مختلف ما يتعادش.

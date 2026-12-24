@@ -2010,35 +2010,80 @@ def mcp_status(key="canva"):
                      "وأفتح لك موافقة OAuth من الموقع نفسه في متصفحك.")}
 
 
+def _mcp_redirect_candidates(key, explicit=""):
+    """روابط رجوع مدعومة بالترتيب. Canva بتقبل بس callbacks معتمدة
+    مسبقًا أو 127.0.0.1 الشخصي؛ رابط GitHub Pages مش معتمد عندها
+    فبيطلع Invalid redirect URI. عشان كده كانفا تبدأ بـ127.0.0.1
+    (كود يدوي يتلصق في الشات)، وغيرها يبدأ بصفحة callback جهاز الكلود."""
+    out = []
+    def add(uri, kind):
+        uri = (uri or "").strip()
+        if uri and all(uri != u for u, _ in out):
+            out.append((uri, kind))
+    add(explicit or os.environ.get("MCP_REDIRECT_URI", ""), "configured")
+    worker = (os.environ.get("WORKER_PUBLIC_URL", "")
+              or (("https://" + os.environ["SPACE_HOST"])
+                  if os.environ.get("SPACE_HOST") else ""))
+    worker_cb = worker.rstrip("/") + "/oauth/callback" if worker else ""
+    local = "http://127.0.0.1:8765/oauth/callback"
+    if key == "canva":
+        add(local, "localhost")
+        add(worker_cb, "worker")
+    else:
+        add(worker_cb, "worker")
+        add(local, "localhost")
+    return out
+
+
 def mcp_connect_start(key="canva", redirect_uri=""):
-    """بدء ربط OAuth: تسجيل عميل ديناميكي + PKCE + رابط موافقة للمتصفح."""
+    """بدء ربط OAuth: DCR يسجّل نفس redirect_uri اللي في رابط الموافقة
+    بالحرف، ويتحقق من رد التسجيل، ولو مرشح اترفض يجرّب اللي بعده.
+    عميل محفوظ من محاولة قديمة برابط مختلف ما يتعادش استخدامه أبدًا."""
     conn = _mcp_conn(key)
-    redirect = (redirect_uri or os.environ.get("MCP_REDIRECT_URI", "")
-                or "https://fnannxd-cloud.github.io/Personal-AI-assistant/")
     disc = _mcp_discover(conn)
     saved = _mcp_load().get(key, {})
-    client_id = saved.get("client_id", "")
-    if not client_id:
+    errors = []
+    client_id = redirect = kind = ""
+    for cand, cand_kind in _mcp_redirect_candidates(key, redirect_uri):
+        if (saved.get("client_id")
+                and saved.get("registered_redirect") == cand):
+            client_id, redirect, kind = saved["client_id"], cand, cand_kind
+            break
         status, _, body = _mcp_http(disc["register"], {
             "client_name": "مساعدي الشخصي",
-            "redirect_uris": [redirect],
+            "redirect_uris": [cand],
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
             "token_endpoint_auth_method": "none",
             **({"scope": conn["scopes"]} if conn.get("scopes") else {}),
         }, timeout=30)
         if status not in (200, 201):
-            raise HTTPException(502, "تسجيل عميل MCP عند " + conn["name"]
-                                + " وقف (" + str(status) + ") يا صاحبي: "
-                                + body[:200]
-                                + " — ممكن الخدمة طالبة إدراج رابط الرجوع في قائمة سماح لعملاء مخصصين.")
+            errors.append(cand + " ← " + str(status) + " " + body[:120])
+            continue
         try:
-            client_id = json.loads(body)["client_id"]
+            reg = json.loads(body)
+            cid = reg["client_id"]
         except Exception:
-            raise HTTPException(502, "رد تسجيل عميل MCP مش مفهوم يا صاحبي")
+            errors.append(cand + " ← رد تسجيل مش مفهوم")
+            continue
+        registered = reg.get("redirect_uris") or []
+        if registered and cand not in registered:
+            errors.append(cand + " ← التسجيل رجّع روابط مختلفة: "
+                          + ", ".join(registered))
+            continue
+        client_id, redirect, kind = cid, cand, cand_kind
         data = _mcp_load()
-        data.setdefault(key, {})["client_id"] = client_id
+        rec = data.setdefault(key, {})
+        rec["client_id"] = client_id
+        rec["registered_redirect"] = redirect
         _mcp_save(data)
+        break
+    if not client_id:
+        raise HTTPException(502, "تسجيل عميل MCP عند " + conn["name"]
+                            + " وقف يا صاحبي، ومش مربوط. الخطأ بالحرف: "
+                            + " | ".join(errors)
+                            + " — الخدمة ممكن طالبة اعتماد رابط الرجوع "
+                              "مسبقًا (allowlist/waitlist).")
     verifier = _secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(
         _hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -2052,12 +2097,23 @@ def mcp_connect_start(key="canva", redirect_uri=""):
               "state": state, "code_challenge": challenge,
               "code_challenge_method": "S256",
               "resource": conn["endpoint"]}
+    if kind == "localhost":
+        note = ("افتح رابط الموافقة وسجل دخولك بنفسك ووافق. بعد الموافقة "
+                "المتصفح هيروح لعنوان 127.0.0.1 وممكن يقول الصفحة مش "
+                "بتفتح — ده طبيعي ومش غلطة: انسخ رابط الصفحة كله من "
+                "شريط العنوان والصقه هنا في الشات وأكمل الربط. لو ظهر "
+                "Invalid redirect URI يبقى لسه مش مربوط، ابعتلي نص "
+                "الخطأ زي ما هو. كلمة سرك ما بتوصلناش أبدًا.")
+    else:
+        note = ("افتح رابط الموافقة وسجل دخولك بنفسك ووافق، وبعدين "
+                "الصق رابط الرجوع أو الكود هنا في الشات وأكمل الربط. "
+                "لو ظهر Invalid redirect URI يبقى لسه مش مربوط، "
+                "ابعتلي نص الخطأ زي ما هو. كلمة سرك ما بتوصلناش أبدًا.")
     return {"ok": True, "connector": key, "name": conn["name"],
+            "connected": False,
             "authorize_url": disc["authorize"] + "?" + _urlparse.urlencode(params),
-            "redirect_uri": redirect,
-            "note": "افتح رابط الموافقة وسجل دخولك بنفسك ووافق، وبعدين "
-                    "الصق رابط الرجوع أو الكود هنا في الشات وأكمل الربط. "
-                    "كلمة سرك ما بتوصلناش أبدًا."}
+            "redirect_uri": redirect, "redirect_kind": kind,
+            "note": note}
 
 
 def mcp_connect_finish(code_or_url, state=""):
@@ -2348,6 +2404,23 @@ def mcp_api(req: McpReq, x_worker_token: str | None = Header(None),
         return {"ok": True, "disconnected": key,
                 "note": "فصلت الموصل من الجهاز يا صاحبي، ولو التوكن في الأسرار شيله من هناك كمان."}
     raise HTTPException(400, "أكشن MCP مش معروف يا صاحبي: " + req.action)
+
+
+@app.get("/oauth/callback")
+def oauth_callback(code: str = "", state: str = "", error: str = ""):
+    """صفحة رجوع OAuth على جهاز الكلود: تعرض الكود للنسخ في الشات بس،
+    من غير حفظ ولا إرسال لأي مكان."""
+    from fastapi.responses import HTMLResponse
+    import html as _html
+    if error:
+        body = "<h2>الربط ما كملش</h2><p>الخطأ: " + _html.escape(error) + "</p>"
+    elif code:
+        full = "/oauth/callback?code=" + code + "&state=" + state
+        body = ("<h2>انسخ الرابط ده والصقه في الشات</h2><p dir=ltr>"
+                + _html.escape(full) + "</p>")
+    else:
+        body = "<h2>مفيش كود رجوع</h2>"
+    return HTMLResponse("<html lang=ar dir=rtl><body>" + body + "</body></html>")
 
 
 # Docker بقى مدفوع في Spaces، فالنسخة المجانية Gradio Blank + CPU Basic

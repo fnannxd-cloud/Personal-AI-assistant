@@ -692,9 +692,8 @@ function mcpCommand(q,pair){
    const a=document.createElement('a');a.href=r.authorize_url;a.target='_blank';
    a.rel='noopener';a.textContent='افتح موافقة '+(r.name||key)+' وسجل دخولك بنفسك';
    card.appendChild(a);
-   return {text:'افتح رابط الموافقة يا صاحبي وسجل دخولك في '+(r.name||key)+' بنفسك ووافق — كلمة سرك ما بتوصلناش أبدًا.'+
-    '\nبعد الموافقة الصق رابط الرجوع كله أو الكود هنا وأكمل الربط.'+
-    '\nبأمانة: الموقع ممكن يرفض تسجيل عميل مخصص أو رابط الرجوع لحد ما يسمح بيه، وساعتها البديل موظف المتصفح بحساب العمل.',node:card};},pair);}
+   return {text:(r.note||('افتح رابط الموافقة يا صاحبي وسجل دخولك في '+(r.name||key)+' بنفسك ووافق.'))+
+    '\nلسه مش مربوط لحد ما تلصق رابط الرجوع أو الكود هنا وأكمل الربط.',node:card};},pair);}
  return null;}
 
 /* ---------- 📺 قناة يوتيوب: YouTube Data API v3 ----------
