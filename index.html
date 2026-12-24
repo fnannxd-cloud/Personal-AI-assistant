@@ -46,8 +46,12 @@ function confirmDelete(pair){const keep=prompt('أمسح الرسالة وردي
  if(pair){pair.userEl&&pair.userEl.remove();pair.botEl&&pair.botEl.remove();}}
 function add(t,who,pair){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);addTools(d,pair||{},who==='bot');scroll();return d;}
 function normQ(q){return String(q||'').replace(/[\u064B-\u0652]/g,'').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/إ|أ|آ/g,'ا').replace(/ؤ/g,'و').replace(/ئ/g,'ي');}
+function isBgOp(q){const n=normQ(q);
+ return /(غير|بدل|شيل|احذف|امسح|استبدل)(لي|لنا|لها|له)?\s*(ال)?خلفيه/.test(n)
+  ||/خلفيه\s*(جديده|بيضا|بيضاء|سودا|سوداء|شفافه|استوديو|زرقا|حمرا|خضرا)/.test(n);}
 function isImageOp(q){const n=normQ(q);
- return /(علي|على|زود|حسن|تحسين|ارفع).{0,12}(الجوده|جوده الصوره)|غير الخلفيه|بدل الخلفيه|شيل الخلفيه|قص مربع|اكتب عليها|عدل الصوره|حسن الصوره|نضف الصوره/.test(n);}
+ if(isBgOp(q))return true; /* الخلفية لها الأولوية على التحسين لو الاتنين اتقالوا */
+ return /(علي|على|زود|حسن|تحسين|ارفع).{0,12}(الجوده|جوده الصوره)|قص مربع|اكتب عليها|عدل الصوره|حسن الصوره|نضف الصوره/.test(n);}
 function guessLabel(q){q=q||'';
  if(/جدول/.test(q)&&/الساعة|أخبار/.test(q))return 'بيجدول الشغل على السيرفر السحابي…';
  if(/جدول/.test(q))return 'بيجهّز الجدول في ملف مؤطّر…';
@@ -174,7 +178,7 @@ async function canvasImageResult(q){
   const img=lastImage.img;let w=img.naturalWidth,h=img.naturalHeight;const square=/مربع/.test(q);
   if(square){w=h=Math.min(w,h);}const scale=/جوده/.test(normQ(q))?Math.min(2,2048/Math.max(w,h)):1;
   const c=document.createElement('canvas');c.width=w*scale;c.height=h*scale;const ctx=c.getContext('2d');
-  if(/خلفية/.test(q)){ctx.fillStyle=/أسود|اسود/.test(q)?'#111':/أزرق|ازرق/.test(q)?'#2a6fdb':'#ffffff';ctx.fillRect(0,0,c.width,c.height);
+  if(isBgOp(q)){ctx.fillStyle=/أسود|اسود/.test(q)?'#111':/أزرق|ازرق/.test(q)?'#2a6fdb':'#ffffff';ctx.fillRect(0,0,c.width,c.height);
    if(/ضباب|blur/.test(q))ctx.filter='blur(8px) brightness(1.1) saturate(1.2)';}
   else ctx.filter='contrast(1.12) saturate(1.2) brightness(1.04) sharpness(1)';
   const sx=square?(img.naturalWidth-w)/2:0,sy=square?(img.naturalHeight-h)/2:0;
@@ -327,7 +331,7 @@ function workerWarmup(){ /* ping خفيف أول ما الشات يفتح، قب
 async function workerImageOp(q,pair){
  return taskReply('بيشتغل على الصورة في جهاز الكلود',['بيبعت الصورة لجهاز الكلود','بيقص الحواف بدقة ISNet','بيظبط الإضاءة والألوان'],async()=>{
   const file=lastImage.file||await (await fetch(lastImage.url)).blob();
-  const bg=/خلفية/.test(q);
+  const bg=isBgOp(q);
   const mode=/شفاف/.test(q)?'transparent':/أبيض|ابيض|أسود|اسود|أزرق|ازرق/.test(q)?'color':'studio';
   const color=/أسود|اسود/.test(q)?'#111111':/أزرق|ازرق/.test(q)?'#2a6fdb':'#ffffff';
   let res;try{res=bg?await workerTool('bg_remove',[{__file:file,name:'photo.jpg'},mode,color])
@@ -338,7 +342,7 @@ async function workerImageOp(q,pair){
   const wrap=document.createElement('div');const prev=document.createElement('img');
   prev.className='prev';prev.src=URL.createObjectURL(blob);
   wrap.append(prev,downloadCard(name,blob));
-  return {text:'خلصت يا صاحبي من جهاز الكلود 🖥️ حواف نضيفة وإضاءة مظبوطة على الخلفية.',node:wrap};},pair);}
+  return {text:bg?'خلصت يا صاحبي من جهاز الكلود 🖥️ غيرت الخلفية، حواف نضيفة وإضاءة مظبوطة عليها.':'خلصت يا صاحبي من جهاز الكلود 🖥️ عليت الجودة وخليتها أنضف.',node:wrap};},pair);}
 async function workerTranscribe(q,pair){
  if(!lastMediaFile)return reply('ارفع الصوت أو الفيديو الأول يا صاحبي من ➕، وبعدين قولي فرّغه.',pair);
  return taskReply('بيفرّغ على جهاز الكلود',['بيبعت الملف','Whisper بيسمع وبيكتب بالتوقيتات'],async()=>{
