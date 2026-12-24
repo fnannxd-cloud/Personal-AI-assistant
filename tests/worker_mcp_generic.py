@@ -12,10 +12,16 @@ w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
 w._MCP_FILE = Path(tempfile.mkdtemp()) / "mcp.json"
 
-# إضافة موصل عام برابطه وظهوره في السجل جنب Canva المدمج
-r = w.mcp_add("Notion", "https://mcp.notion.com/mcp")
-assert r["connector"] == "notion", r
-assert [c["connector"] for c in w.mcp_list()["connectors"]] == ["canva", "notion"]
+# Notion بقى في الكتالوج المدمج: إضافته تاني 409، والعام الجديد يتضاف
+try:
+    w.mcp_add("Notion", "https://mcp.notion.com/mcp")
+    raise AssertionError("catalog duplicate must 409")
+except w.HTTPException as e:
+    assert e.status_code == 409, e
+r = w.mcp_add("MyNotion", "https://mcp.notion.com/mcp")
+assert r["connector"] == "mynotion", r
+keys = [c["connector"] for c in w.mcp_list()["connectors"]]
+assert "canva" in keys and "notion" in keys and "mynotion" in keys, keys
 
 # حظر: واتساب/ذكاء اصطناعي، عنوان داخلي، http مش https
 for bad in [("x", "https://web.whatsapp.com/mcp"),
@@ -61,29 +67,29 @@ def fake_http(url, payload=None, headers=None, form=False, timeout=60):
 
 
 w._mcp_http = fake_http
-start = w.mcp_connect_start("notion")
+start = w.mcp_connect_start("mynotion")
 assert "auth.notion.example/authorize" in start["authorize_url"]
 assert "code_challenge" in start["authorize_url"]
 state = next(iter(w._MCP_PENDING))
 fin = w.mcp_connect_finish("https://example.com/?code=abc&state=" + state)
-assert fin["connected"] and "MCP_NOTION_REFRESH_TOKEN" in fin["note"]
-assert w.mcp_status("notion")["connected"]
-assert w.mcp_tools("notion")["tools"][0]["name"] == "search"
+assert fin["connected"] and "MCP_MYNOTION_REFRESH_TOKEN" in fin["note"]
+assert w.mcp_status("mynotion")["connected"]
+assert w.mcp_tools("mynotion")["tools"][0]["name"] == "search"
 
 # بوابة الموافقة: من غير موافقة صريحة مفيش نداء
 try:
-    w.mcp_tool_call("notion", "search", {}, approved=False)
+    w.mcp_tool_call("mynotion", "search", {}, approved=False)
     raise AssertionError("approval gate")
 except w.HTTPException as e:
     assert e.status_code == 403
-out = w.mcp_tool_call("notion", "search", {"q": "x"}, approved=True)
+out = w.mcp_tool_call("mynotion", "search", {"q": "x"}, approved=True)
 assert out["text"] == "نتيجة رسمية"
 try:
-    w.mcp_tool_call("notion", "nope", {}, approved=True)
+    w.mcp_tool_call("mynotion", "nope", {}, approved=True)
     raise AssertionError("unknown tool")
 except w.HTTPException as e:
     assert e.status_code == 404
 
-assert w.mcp_remove("notion")["removed"] == "notion"
-assert [c["connector"] for c in w.mcp_list()["connectors"]] == ["canva"]
+assert w.mcp_remove("mynotion")["removed"] == "mynotion"
+keys=[c["connector"] for c in w.mcp_list()["connectors"]]; assert "mynotion" not in keys and "canva" in keys and "notion" in keys, keys
 print("WORKER MCP GENERIC PASS")
