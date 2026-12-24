@@ -2,8 +2,12 @@
  * مساعدي الشخصي — السيرفر السحابي المجاني (Google Apps Script)
  * يشتغل ٢٤ ساعة على حساب جوجل بتاعك، حتى وجهازك مقفول.
  * المفاتيح في Script Properties بس، عمرها ما تتحط في الكود.
- * الخصائص: SHARED_SECRET, GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY,
- *           GEMINI_MODEL (اختياري), GROQ_MODEL (اختياري), OPENROUTER_MODEL (اختياري),
+ * الخصائص: SHARED_SECRET + مفاتيح المستشارين (كلها اختيارية، اللي من غير مفتاح بيعدي):
+ *           GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY, CEREBRAS_API_KEY,
+ *           MISTRAL_API_KEY, COHERE_API_KEY, TOGETHER_API_KEY, DEEPSEEK_API_KEY,
+ *           SAMBANOVA_API_KEY, NVIDIA_API_KEY, GITHUB_MODELS_TOKEN,
+ *           CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID, HF_TOKEN
+ *           ولكل مستشار خاصية موديل اختيارية زي GROQ_MODEL.
  *           NOTIFY_EMAIL (اختياري، الافتراضي إيميلك)
  */
 
@@ -93,64 +97,111 @@ function hourly_() {
 
 /* ---------------- الشات والمستشارين ---------------- */
 
+var ADVISORS = [
+  { name: 'Gemini', keyProp: 'GEMINI_API_KEY', modelProp: 'GEMINI_MODEL', model: 'gemini-2.0-flash', kind: 'gemini' },
+  { name: 'Groq', keyProp: 'GROQ_API_KEY', modelProp: 'GROQ_MODEL', model: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions' },
+  { name: 'Cerebras', keyProp: 'CEREBRAS_API_KEY', modelProp: 'CEREBRAS_MODEL', model: 'llama-3.3-70b', url: 'https://api.cerebras.ai/v1/chat/completions' },
+  { name: 'OpenRouter', keyProp: 'OPENROUTER_API_KEY', modelProp: 'OPENROUTER_MODEL', model: 'meta-llama/llama-3.3-70b-instruct:free', url: 'https://openrouter.ai/api/v1/chat/completions' },
+  { name: 'Mistral', keyProp: 'MISTRAL_API_KEY', modelProp: 'MISTRAL_MODEL', model: 'mistral-small-latest', url: 'https://api.mistral.ai/v1/chat/completions' },
+  { name: 'Cohere', keyProp: 'COHERE_API_KEY', modelProp: 'COHERE_MODEL', model: 'command-r7b-12-2024', url: 'https://api.cohere.com/compatibility/v1/chat/completions' },
+  { name: 'Together', keyProp: 'TOGETHER_API_KEY', modelProp: 'TOGETHER_MODEL', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo-Free', url: 'https://api.together.xyz/v1/chat/completions' },
+  { name: 'SambaNova', keyProp: 'SAMBANOVA_API_KEY', modelProp: 'SAMBANOVA_MODEL', model: 'Meta-Llama-3.3-70B-Instruct', url: 'https://api.sambanova.ai/v1/chat/completions' },
+  { name: 'NVIDIA', keyProp: 'NVIDIA_API_KEY', modelProp: 'NVIDIA_MODEL', model: 'meta/llama-3.3-70b-instruct', url: 'https://integrate.api.nvidia.com/v1/chat/completions' },
+  { name: 'GitHubModels', keyProp: 'GITHUB_MODELS_TOKEN', modelProp: 'GITHUB_MODELS_MODEL', model: 'openai/gpt-4o-mini', url: 'https://models.github.ai/inference/chat/completions' },
+  { name: 'HuggingFace', keyProp: 'HF_TOKEN', modelProp: 'HF_MODEL', model: 'meta-llama/Llama-3.3-70B-Instruct', url: 'https://router.huggingface.co/v1/chat/completions' },
+  { name: 'DeepSeek', keyProp: 'DEEPSEEK_API_KEY', modelProp: 'DEEPSEEK_MODEL', model: 'deepseek-chat', url: 'https://api.deepseek.com/chat/completions' },
+  { name: 'Cloudflare', keyProp: 'CLOUDFLARE_API_TOKEN', modelProp: 'CLOUDFLARE_MODEL', model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', kind: 'cloudflare' }
+];
+
+function configuredAdvisors_() {
+  return ADVISORS.filter(function (a) {
+    if (!prop_(a.keyProp)) return false;
+    if (a.kind === 'cloudflare' && !prop_('CLOUDFLARE_ACCOUNT_ID')) return false;
+    return true;
+  });
+}
+
 function chat_(body) {
   var q = String(body.text || '').trim();
   if (!q) return { text: 'قولي محتاج إيه يا صاحبي.' };
   var memory = sheetRows_('Memory').slice(-20).map(function (r) { return r[1]; }).join('\n');
   var prompt = PERSONA + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
-  var chain = [
-    { name: 'Gemini', key: prop_('GEMINI_API_KEY'), call: callGemini_ },
-    { name: 'Groq', key: prop_('GROQ_API_KEY'), call: callGroq_ },
-    { name: 'OpenRouter', key: prop_('OPENROUTER_API_KEY'), call: callOpenRouter_ }
-  ];
+  var chain = configuredAdvisors_();
+  if (!chain.length) return { text: 'لسه ما ربطتش مستشار يا صاحبي. حط أي مفتاح مجاني في Script Properties (Gemini أو Groq أو غيرهم) وأنا أشتغل على طول.' };
+  // تدوير نقطة البداية كل مرة عشان الحمل يتوزع والكوتا تعيش أطول
+  var start = Number(prop_('ADVISOR_CURSOR') || 0) % chain.length;
+  PropertiesService.getScriptProperties().setProperty('ADVISOR_CURSOR', String(start + 1));
   var errors = [];
-  for (var i = 0; i < chain.length; i++) {
-    if (!chain[i].key) continue;
+  for (var n = 0; n < chain.length; n++) {
+    var a = chain[(start + n) % chain.length];
     try {
-      var text = chain[i].call(prompt, chain[i].key);
-      logQuota_(chain[i].name, q.length, text.length, 'ok');
+      var text = callAdvisor_(a, prompt);
+      if (!text) throw new Error('رد فاضي');
+      logQuota_(a.name, q.length, text.length, 'ok');
+      logProvider_(a.name, true, '');
       saveResult_('chat', q, text);
-      return { text: text, provider: chain[i].name };
+      return { text: text, provider: a.name };
     } catch (err) {
-      errors.push(chain[i].name + ': ' + err.message);
-      logQuota_(chain[i].name, q.length, 0, 'error: ' + err.message);
-      // كوتا خلصت أو خطأ؟ نكمل للمستشار اللي بعده على طول
+      errors.push(a.name + ': ' + err.message);
+      logQuota_(a.name, q.length, 0, 'error: ' + err.message);
+      logProvider_(a.name, false, String(err.message).slice(0, 300));
+      // كوتا خلصت (429) أو أي خطأ؟ نكمل للمستشار اللي بعده على طول
     }
   }
-  if (!errors.length) return { text: 'لسه ما ربطتش مستشار يا صاحبي. حط مفتاح Gemini أو Groq أو OpenRouter في Script Properties وأنا أشتغل على طول.' };
   return { text: 'المستشارين كلهم تعبانين دلوقتي يا صاحبي (' + errors.join(' | ') + '). جرب كمان شوية، وطلبك محفوظ عندي.' };
 }
 
-function callGemini_(prompt, key) {
-  var model = prop_('GEMINI_MODEL') || 'gemini-2.0-flash';
-  var res = UrlFetchApp.fetch(
-    'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
-    { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
-  var j = JSON.parse(res.getContentText());
-  if (res.getResponseCode() !== 200) throw new Error((j.error && j.error.message) || ('HTTP ' + res.getResponseCode()));
-  return j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
-}
-
-function callGroq_(prompt, key) {
-  return callOpenAiLike_('https://api.groq.com/openai/v1/chat/completions',
-    prop_('GROQ_MODEL') || 'llama-3.3-70b-versatile', prompt, key);
-}
-
-function callOpenRouter_(prompt, key) {
-  return callOpenAiLike_('https://openrouter.ai/api/v1/chat/completions',
-    prop_('OPENROUTER_MODEL') || 'meta-llama/llama-3.3-70b-instruct:free', prompt, key);
-}
-
-function callOpenAiLike_(url, model, prompt, key) {
-  var res = UrlFetchApp.fetch(url, {
+function callAdvisor_(a, prompt) {
+  var key = prop_(a.keyProp);
+  var model = prop_(a.modelProp) || a.model;
+  if (a.kind === 'gemini') {
+    var res = UrlFetchApp.fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
+      { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        payload: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+    var j = parseJson_(res);
+    if (res.getResponseCode() !== 200) throw new Error(errMsg_(j, res));
+    return j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
+  }
+  var url = a.url;
+  if (a.kind === 'cloudflare') {
+    url = 'https://api.cloudflare.com/client/v4/accounts/' + prop_('CLOUDFLARE_ACCOUNT_ID') + '/ai/v1/chat/completions';
+  }
+  var r = UrlFetchApp.fetch(url, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + key },
     payload: JSON.stringify({ model: model, messages: [{ role: 'user', content: prompt }] })
   });
-  var j = JSON.parse(res.getContentText());
-  if (res.getResponseCode() !== 200) throw new Error((j.error && (j.error.message || j.error)) || ('HTTP ' + res.getResponseCode()));
-  return j.choices[0].message.content;
+  var jj = parseJson_(r);
+  if (r.getResponseCode() !== 200) throw new Error(errMsg_(jj, r));
+  return jj.choices[0].message.content;
+}
+
+function parseJson_(res) {
+  try { return JSON.parse(res.getContentText()); }
+  catch (e) { throw new Error('HTTP ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 200)); }
+}
+
+function errMsg_(j, res) {
+  return (j && j.error && (j.error.message || j.error)) || (j && j.message) || ('HTTP ' + res.getResponseCode());
+}
+
+/** ملخص لكل مستشار: عدد النجاح/الفشل وآخر خطأ، في شيت Providers. */
+function logProvider_(name, ok, err) {
+  try {
+    var sh = sheet_('Providers');
+    var rows = sh.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (rows[i][0] === name) {
+        sh.getRange(i + 1, 2).setValue(Number(rows[i][1] || 0) + (ok ? 1 : 0));
+        sh.getRange(i + 1, 3).setValue(Number(rows[i][2] || 0) + (ok ? 0 : 1));
+        sh.getRange(i + 1, 4).setValue(new Date());
+        if (err) sh.getRange(i + 1, 5).setValue(err);
+        return;
+      }
+    }
+    sh.appendRow([name, ok ? 1 : 0, ok ? 0 : 1, new Date(), err || '']);
+  } catch (e) {}
 }
 
 /* ---------------- الذاكرة والمهام ---------------- */
@@ -303,7 +354,8 @@ var SHEET_HEADERS = {
   Schedule: ['اتعملت', 'الموضوع', 'الساعة', 'التكرار', 'إيميل', 'آخر تنفيذ'],
   Quota: ['الوقت', 'المستشار', 'حروف السؤال', 'حروف الرد', 'الحالة'],
   Results: ['الوقت', 'النوع', 'الطلب', 'النتيجة'],
-  Files: ['الوقت', 'الاسم', 'المجلد', 'المعرف', 'الحجم']
+  Files: ['الوقت', 'الاسم', 'المجلد', 'المعرف', 'الحجم'],
+  Providers: ['المستشار', 'نجاح', 'فشل', 'آخر استخدام', 'آخر خطأ']
 };
 
 function sheet_(name) {
@@ -330,10 +382,7 @@ function saveResult_(kind, request, result) {
 }
 
 function status_() {
-  var providers = [];
-  if (prop_('GEMINI_API_KEY')) providers.push('Gemini');
-  if (prop_('GROQ_API_KEY')) providers.push('Groq');
-  if (prop_('OPENROUTER_API_KEY')) providers.push('OpenRouter');
+  var providers = configuredAdvisors_().map(function (a) { return a.name; });
   var trigger = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'hourly_'; });
   return {
     providers: providers,

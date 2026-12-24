@@ -193,7 +193,7 @@ async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
  if(/اعرض الخزنة|الخزنة/.test(q)){const v=store.get('vault',[]);
   return reply(v.length?'ملفات الخزنة يا صاحبي:\n'+v.map(x=>'• '+x.name+' ('+Math.round(x.size/1024)+' كيلوبايت)').join('\n'):'الخزنة فاضية يا صاحبي، اعمل ملف وهتلاقيه هنا.',pair);}
  if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه|قدراتك|مساعدة/.test(q))
-  return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• أتصل بمخ محلي Ollama أو مستشار بمفتاحك',pair);
+  return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• أتصل بمخ محلي Ollama أو سيرفر سحابي فيه مستشارين احتياطي كتير عشان الشغل ما يقفش',pair);
  if(yt){const url=yt[0];const vids=store.get('videos',[]);vids.push({url,at:new Date().toISOString()});store.set('videos',vids);
   return taskReply('بيحلل الفيديو',['بيجيب بيانات الفيديو','بيحفظه في ذاكرة الفيديو'],async()=>{
    let title='';try{const r=await fetch('https://noembed.com/embed?url='+encodeURIComponent(url));const j=await r.json();title=j.title||'';}catch(e){}

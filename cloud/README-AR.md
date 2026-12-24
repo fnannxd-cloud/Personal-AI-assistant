@@ -54,3 +54,33 @@
 في Drive بتاعك، مجلد **«مساعدي الشخصي»** وجواه:
 `Temp` (مؤقت، بيتمسح بعد ٧ أيام) — `Permanent` (المهم بس) — `Outputs` (النتائج).
 والذاكرة والمهام والجدولة في ملف Sheets اسمه **«مساعدي الشخصي — الذاكرة»**.
+
+## المستشارين الاحتياطي — كل ما تزود مفاتيح، الشغل ما يقفش
+
+السيرفر بيوزع الحمل بالتدوير على كل المستشارين اللي حاطط مفاتيحهم،
+ولو واحد كوتته خلصت (429) أو وقع، بيكمل على اللي بعده لوحده.
+حط المفاتيح في **Script Properties** بس. كلهم مجانيين من غير بطاقة
+إلا اللي مكتوب جنبه غير كده:
+
+| المستشار | تجيب المفتاح منين | اسم الخاصية | ملحوظة |
+|---|---|---|---|
+| Gemini | [AI Studio](https://aistudio.google.com/apikey) | `GEMINI_API_KEY` | مجاني، الأساسي |
+| Groq | [console.groq.com/keys](https://console.groq.com/keys) | `GROQ_API_KEY` | مجاني وسريع |
+| Cerebras | [cloud.cerebras.ai](https://cloud.cerebras.ai) | `CEREBRAS_API_KEY` | مجاني |
+| OpenRouter | [openrouter.ai/keys](https://openrouter.ai/keys) | `OPENROUTER_API_KEY` | موديلات `:free` مجانية |
+| Mistral | [console.mistral.ai](https://console.mistral.ai) | `MISTRAL_API_KEY` | طبقة مجانية تجريبية |
+| Cohere | [dashboard.cohere.com/api-keys](https://dashboard.cohere.com/api-keys) | `COHERE_API_KEY` | مفتاح تجريبي مجاني |
+| Together | [api.together.ai/settings/api-keys](https://api.together.ai/settings/api-keys) | `TOGETHER_API_KEY` | موديلات Free مجانية |
+| SambaNova | [cloud.sambanova.ai](https://cloud.sambanova.ai) | `SAMBANOVA_API_KEY` | مجاني |
+| NVIDIA NIM | [build.nvidia.com](https://build.nvidia.com) | `NVIDIA_API_KEY` | رصيد تجريبي مجاني |
+| GitHub Models | [github.com/settings/tokens](https://github.com/settings/tokens) | `GITHUB_MODELS_TOKEN` | توكن GitHub، مجاني بحدود |
+| Hugging Face | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) | `HF_TOKEN` | مجاني بحدود شهرية |
+| Cloudflare Workers AI | [dash.cloudflare.com](https://dash.cloudflare.com) | `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` | مجاني يوميًا، محتاج الخاصيتين |
+| DeepSeek | [platform.deepseek.com](https://platform.deepseek.com) | `DEEPSEEK_API_KEY` | ⚠️ مدفوع رخيص، مش مجاني دائم |
+
+- تغيير موديل أي مستشار: خاصية زي `GROQ_MODEL` (اختيارية).
+- حالة كل مستشار (نجاح/فشل/آخر خطأ) في شيت **Providers**،
+  وكل طلب في شيت **Quota**.
+- ⚠️ أسماء الموديلات المجانية وحدودها بتتغير من الشركات؛ لو مستشار
+  وقف، شوف آخر خطأ في شيت Providers وغيّر الموديل من خاصيته.
+- بعد تعديل الكود: نشر ← إدارة عمليات النشر ← تعديل ← إصدار جديد.
