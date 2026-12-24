@@ -32,7 +32,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 <div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
 const chat=document.getElementById('chat'),inp=document.getElementById('inp');
-let lastPick={},pending=null,activePending=null,lastImage=null,lastFileText='',lastMediaFile=null,queue=Promise.resolve(),stagedFiles=[];
+let lastPick={},pending=null,activePending=null,lastImage=null,lastFileText='',lastMediaFile=null,queue=Promise.resolve(),stagedFiles=[],editingPair=null;
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){localStorage.setItem(k,JSON.stringify(v))}};
 function pick(key,arr){let i;do{i=Math.floor(Math.random()*arr.length)}while(arr.length>1&&i===lastPick[key]);lastPick[key]=i;return arr[i];}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -42,12 +42,51 @@ function addTools(d,pair,isBot){const t=document.createElement('div');t.classNam
    if(first&&first.nodeType===3&&first.data.trim()){pair.currentText=first.data;
     pair.history=pair.history||[];if(!pair.history.includes(first.data))pair.history.push(first.data);}}
   const r=document.createElement('button');r.textContent='🔄 إعادة التفكير';r.onclick=()=>rethink(d,pair||{});t.appendChild(r);}
- else{const ed=document.createElement('button');ed.textContent='✏️ تعديل';ed.onclick=()=>{inp.value=pair.q;inp.focus();};t.appendChild(ed);}
+ else{const ed=document.createElement('button');ed.textContent='✏️ تعديل';ed.onclick=()=>startEdit(pair);t.appendChild(ed);}
  const del=document.createElement('button');del.textContent='🗑️ مسح';del.onclick=()=>confirmDelete(pair);t.appendChild(del);d.appendChild(t);}
 function confirmDelete(pair){const keep=prompt('أمسح الرسالة وردي عليها يا صاحبي؟\nلو عايزني أفتكر حاجة معينة اكتبها هنا وأنسى الباقي، أو سيبها فاضية للمسح الكلي. كنسل = مش همسح.');
  if(keep===null)return;if(keep.trim()){const m=store.get('memory',[]);m.push(keep.trim());store.set('memory',m);}
  if(pair){pair.userEl&&pair.userEl.remove();pair.botEl&&pair.botEl.remove();}}
 function add(t,who,pair){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);addTools(d,pair||{},who==='bot');scroll();return d;}
+/* ---------- تعديل رسالتك في مكانها + اليوم والتاريخ والساعة مدمجين ---------- */
+function setBubbleText(el,text){if(!el)return;const first=el.firstChild;
+ if(first&&first.nodeType===3)first.data=text;
+ else el.insertBefore(document.createTextNode(text),el.firstChild);}
+function startEdit(pair){if(!pair||pair.editing)return;
+ if(editingPair&&editingPair.userEl)editingPair.userEl.style.outline='';
+ editingPair=pair;inp.value=pair.q||'';inp.focus();
+ inp.placeholder='عدّل رسالتك ودوس حفظ التعديل — هتتغير في مكانها…';
+ document.getElementById('send').textContent='حفظ التعديل';
+ if(pair.userEl)pair.userEl.style.outline='3px solid #f2b705';}
+function endEditMode(){if(editingPair&&editingPair.userEl)editingPair.userEl.style.outline='';
+ editingPair=null;inp.value='';inp.placeholder='اكتب عايز إيه...';
+ document.getElementById('send').textContent='ابعت';}
+function submitEdit(text){const pair=editingPair;if(!pair)return false;
+ endEditMode();pair.q=text;pair.editing=true;
+ setBubbleText(pair.userEl,text); /* نفس الفقاعة ونفس المكان، والمرفقات زي ما هي */
+ pair.history=[];pair.currentText='';pair.prevText='';pair.attempts=0;
+ let p;
+ if(pair.botEl&&pair.botEl.parentNode===chat)p=makeInlinePending(pair.botEl,pair,guessLabel(text));
+ else{p=createPending(pair,guessLabel(text),pair.userEl);pair.botEl=p.el;}
+ queue=queue.then(async()=>{if(p.cancelled){pair.editing=false;return;}
+  activePending=p;pending=p;
+  try{await process(text,pair,p);}catch(e){if(!p.cancelled&&!p.finished)p.finish('حصلت مشكلة يا صاحبي، جرّب تاني.');}
+  if(!p.finished&&!p.cancelled)p.finish('تمام يا صاحبي.');
+  setTimeout(()=>{pair.editing=false;},220);logLearn(text,pair);});
+ return true;}
+function dateTimeParts(now){now=now||new Date();return{
+ date:new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(now),
+ time:new Intl.DateTimeFormat('ar-EG',{hour:'numeric',minute:'2-digit'}).format(now)};}
+function dateTimeReply(kind){const x=dateTimeParts();
+ return kind==='time'
+  ?'الساعة '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.'
+  :'النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.';}
+function dateTimeKind(q){const n=normQ(q);
+ const tIdx=n.search(/الساعه كام|الوقت كام|كام الساعه|ساعه كام|الوقت ايه|الساعه ايه/);
+ const dIdx=n.search(/النهارده يوم|يوم ايه|يوم اي\b|النهارده ايه|تاريخ النهارده|النهارده تاريخ|كام في الشهر|تاريخ اليوم|ايه تاريخ|اليوم تاريخ|ايه اليوم/);
+ if(tIdx<0&&dIdx<0)return null;
+ if(tIdx>=0&&dIdx>=0)return tIdx<dIdx?'time':'date';
+ return tIdx>=0?'time':'date';}
 /* ---------- طبقة فهم عربي مرنة: لهجات + أخطاء إملائية + كلمات ناقصة ----------
    المستخدم ممكن يكتب بأي لهجة، كلمة ناقصة أو غلط، ولزق ضمير (غيرلى/اعملى).
    بنطبّع النص، نشيل اللواحق، ونطابق بمرادفات + مسافة تحرير + بداية الكلمة. */
@@ -142,7 +181,7 @@ function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
 function guessLabel(q){const c=classifyIntent(q||'');
  if(c.score>=4&&c.label)return c.label;
  return 'بيجهّز الرد…';}
-function createPending(pair,label){const d=document.createElement('div');d.className='msg bot';chat.appendChild(d);
+function createPending(pair,label,afterEl){const d=document.createElement('div');d.className='msg bot';if(afterEl&&afterEl.parentNode===chat)chat.insertBefore(d,afterEl.nextSibling);else chat.appendChild(d);
  const p={el:d,pair:pair||{},label:label||'بيجهّز الرد…',pct:5,cancelled:false,controller:null,finished:false};
  p.render=()=>{if(p.finished||p.cancelled)return;
   d.innerHTML='<span class="dots"><span></span><span></span><span></span></span> '+esc(p.label)+' '+Math.round(p.pct)+'٪<progress value="'+p.pct+'" max="100"></progress>';
@@ -597,14 +636,16 @@ async function alternativeReply(q,pair,p){
  if(/^شكرا|متشكر|تسلم/.test(q.trim()))return pickDifferent([
   'العفو يا صاحبي، ده واجبي.','حبيبي يا صاحبي، أي وقت.','تسلم إنت يا صاحبي.',
   'ما فيش شكر بين الصحاب يا صاحبي.','على راسي يا صاحبي، قولي لو محتاج حاجة تانية.'],pair);
- if(/الساعه كام|الساعة كام|الوقت كام|كام الساعة/.test(q)){
-  const t=now.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});
-  return pickDifferent(['الساعة '+t+' يا صاحبي.','دلوقتي '+t+' يا صاحبي.',
-   'إحنا في '+t+' يا صاحبي.','الوقت حاليًا '+t+' يا صاحبي.'],pair);}
- if(/النهارده ايه|النهاردة ايه|تاريخ النهارده|تاريخ النهاردة|اليوم ايه|كام في الشهر/.test(q)){
-  const t=now.toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-  return pickDifferent(['النهاردة '+t+' يا صاحبي.','إحنا النهاردة '+t+' يا صاحبي.',
-   'تاريخ النهاردة '+t+' يا صاحبي.'],pair);}
+ const dtKind=dateTimeKind(q);
+ if(dtKind){const x=dateTimeParts(now);
+  if(dtKind==='time')return pickDifferent([
+   'الساعة '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.',
+   'دلوقتي '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.',
+   'الوقت حاليًا '+x.time+' يا صاحبي.\nالنهاردة '+x.date+'.'],pair);
+  return pickDifferent([
+   'النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.',
+   'إحنا النهاردة '+x.date+' يا صاحبي.\nالساعة '+x.time+'.',
+   'اليوم '+x.date+' يا صاحبي.\nوالساعة '+x.time+'.'],pair);}
  if(/مين انت|إنت مين|انت مين/.test(q))return pickDifferent([
   'أنا مساعدك الشخصي يا صاحبي، صاحبك اللي بينفذ لك الشغل من الشات ده: ملفات وصور وصوت وبحث وتدريب وجدولة.',
   'أنا صاحبك المساعد يا صاحبي، بتقولي عايز إيه وأنا أنفذ في الخلفية: ملف، صورة، صوت، بحث، أو جدولة.',
@@ -734,11 +775,8 @@ async function advisorClassify(q){
 async function process(q,pair,p){
  if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
  if(isImageOp(q))return imageOp(q,pair);
- const now=new Date();
- if(/الساعه كام|الساعة كام|الوقت كام|كام الساعة/.test(q))
-  return reply('الساعة '+now.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'})+' يا صاحبي.',pair);
- if(/النهارده ايه|النهاردة ايه|تاريخ النهارده|تاريخ النهاردة|اليوم ايه|كام في الشهر/.test(q))
-  return reply('النهاردة '+now.toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' يا صاحبي.',pair);
+ const dtKind=dateTimeKind(q);
+ if(dtKind)return reply(dateTimeReply(dtKind),pair);
  if(/^(الو|ألو|هلا|اهلا|أهلا|هاي|hi|hello)[\s؟?!\.]*$/i.test(q.trim()))
   return reply(pick('alo',['أيوه يا صاحبي، سامعك. قولي عايز إيه؟','ألو يا صاحبي، أنا معاك. محتاج إيه؟','هلا يا صاحبي، قولّي أعملك إيه؟']),pair);
  if(/^شكرا|متشكر|تسلم/.test(q.trim()))
@@ -908,9 +946,11 @@ function sendStaged(caption){const files=stagedFiles.slice();stagedFiles=[];rend
    if(files.length>1&&f!==files[files.length-1]){const np=createPending(pair,guessLabel(caption));activePending=np;pending=np;}
   }});}
 document.getElementById('send').onclick=()=>{const t=inp.value.trim();
- if(stagedFiles.length){inp.value='';sendStaged(t);}
+ if(editingPair&&t&&!stagedFiles.length){submitEdit(t);}
+ else if(stagedFiles.length){inp.value='';sendStaged(t);}
  else if(t){handle(t);inp.value='';}};
-inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('send').click();};
+inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('send').click();
+ else if(e.key==='Escape'&&editingPair)endEditMode();};
 document.getElementById('file').onchange=e=>{/* ما يتبعتش لوحده: يستنى تعليقك ودوسة ابعت */
  for(const f of e.target.files)stagedFiles.push(f);
  e.target.value='';renderStaged();};
