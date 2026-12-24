@@ -1,12 +1,12 @@
 """جهاز الكلود المجاني — عامل الأدوات التقيلة لمساعدي الشخصي.
 
-بيشتغل على Hugging Face Spaces (Docker مجاني) أو أي جهاز/سيرفر:
+بيشتغل على Hugging Face Spaces (Gradio مجاني) أو Docker أو أي جهاز/سيرفر:
 قص خلفية بجودة ISNet، تحسين صور، تفريغ صوت/فيديو (Whisper)،
 مونتاج ffmpeg، تحليل فيديو عام (yt-dlp)، موظف متصفح (Playwright)،
 وتعليق صوتي Piper. كل ده بعيد عن جهاز المستخدم الضعيف.
 
-الأمان: كل الطلبات (غير /health) محتاجة توكن WORKER_SECRET
-في هيدر X-Worker-Token أو Authorization: Bearer.
+الأمان: كل الطلبات محتاجة توكن WORKER_SECRET — في FastAPI بهيدر
+X-Worker-Token أو Authorization: Bearer، وفي Gradio كأول مدخل لكل دالة.
 """
 import base64
 import io
@@ -405,6 +405,223 @@ def voiceover(req: VoiceReq, x_worker_token: str | None = Header(None),
     return Response(out.read_bytes(), media_type="audio/wav")
 
 
+
+# ---------------- واجهة Gradio (Hugging Face Spaces المجانية) ----------------
+# Docker بقى مدفوع في Spaces، فالنسخة المجانية Gradio Blank + CPU Basic
+# (أو ZeroGPU Free لو CPU Basic مقفول في الحساب). نفس الدوال اللي فوق،
+# والتوكن أول مدخل في كل دالة عشان الشات يبعته مع طلب الـ queue.
+# أسماء الـ API: health / bg_remove / enhance / transcribe / montage /
+# voiceover / video_analyze / browser_task
+
+def _gr_check(token):
+    """فحص التوكن جوه دوال Gradio (مفيش هيدرز في بروتوكول الـ queue)."""
+    import gradio as gr
+    try:
+        auth(str(token or "").strip(), None)
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+
+
+def _gr_path(file):
+    """مدخل ملف Gradio ممكن ييجي مسار نصي أو dict فيه path."""
+    import gradio as gr
+    path = file.get("path") if isinstance(file, dict) else file
+    if not path or not Path(path).exists():
+        raise gr.Error("الملف ما وصلش لجهاز الكلود يا صاحبي")
+    if Path(path).stat().st_size > MAX_BYTES:
+        raise gr.Error("الملف كبير أوي على جهاز الكلود المجاني يا صاحبي")
+    return str(path)
+
+
+def _gr_upload(path):
+    return UploadFile(filename=Path(path).name, file=open(path, "rb"))
+
+
+def _gr_save(data: bytes, suffix: str) -> str:
+    import uuid
+    out = TMP / f"gradio-{uuid.uuid4().hex}{suffix}"
+    out.write_bytes(data)
+    return str(out)
+
+
+def _gr_run(coro):
+    import asyncio
+    import gradio as gr
+    try:
+        return asyncio.run(coro)
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+
+
+def gr_health(token):
+    _gr_check(token)
+    return json.dumps(health(), ensure_ascii=False)
+
+
+def gr_bg_remove(token, file, mode="studio", color="#ffffff"):
+    _gr_check(token)
+    resp = _gr_run(bg_remove(file=_gr_upload(_gr_path(file)),
+                              mode=mode or "studio", color=color or "#ffffff",
+                              x_worker_token=str(token).strip()))
+    return _gr_save(resp.body, ".png" if (mode == "transparent") else ".jpg")
+
+
+def gr_enhance(token, file, scale=2.0):
+    _gr_check(token)
+    resp = _gr_run(enhance(file=_gr_upload(_gr_path(file)),
+                            scale=float(scale or 2.0),
+                            x_worker_token=str(token).strip()))
+    return _gr_save(resp.body, ".jpg")
+
+
+def gr_transcribe(token, file, language=""):
+    _gr_check(token)
+    result = _gr_run(transcribe(file=_gr_upload(_gr_path(file)),
+                                 language=language or "",
+                                 x_worker_token=str(token).strip()))
+    return json.dumps(result, ensure_ascii=False)
+
+
+def gr_montage(token, files, start=0, end=0, text=""):
+    _gr_check(token)
+    import gradio as gr
+    if isinstance(files, (str, dict)):
+        files = [files]
+    if not files:
+        raise gr.Error("ارفع فيديو الأول يا صاحبي")
+    resp = _gr_run(montage(files=[_gr_upload(_gr_path(f)) for f in files],
+                            start=float(start or 0), end=float(end or 0),
+                            text=text or "", subtitles=None,
+                            x_worker_token=str(token).strip()))
+    return _gr_save(resp.body, ".mp4")
+
+
+def gr_voiceover(token, text, speed=1.0):
+    _gr_check(token)
+    import gradio as gr
+    try:
+        resp = voiceover(VoiceReq(text=text or "", speed=float(speed or 1.0)),
+                         x_worker_token=str(token).strip())
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+    return _gr_save(resp.body, ".wav")
+
+
+def gr_video_analyze(token, url, frames=8, language=""):
+    _gr_check(token)
+    import gradio as gr
+    try:
+        result = video_analyze(
+            VideoReq(url=url or "", frames=int(frames or 8),
+                     language=language or ""),
+            x_worker_token=str(token).strip())
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+    return json.dumps(result, ensure_ascii=False)
+
+
+def gr_browser_task(token, url, steps_json="[]", approved=False):
+    _gr_check(token)
+    import gradio as gr
+    try:
+        steps = json.loads(steps_json or "[]")
+        result = browser_task(
+            BrowserReq(url=url or "", steps=steps, approved=bool(approved)),
+            x_worker_token=str(token).strip())
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+    except Exception as e:
+        raise gr.Error(f"موظف المتصفح ما اشتغلش على نسخة Gradio المجانية يا صاحبي: {str(e)[:200]}")
+    return json.dumps(result, ensure_ascii=False)
+
+
+def build_demo():
+    import gradio as gr
+    with gr.Blocks(title="مساعدي الشخصي — جهاز الكلود") as demo:
+        gr.Markdown("# 🖥️ جهاز الكلود شغال يا صاحبي\n"
+                    "الأدوات التقيلة هنا. حط كلمة سر الجهاز الأول، "
+                    "وبعدين اختار الأداة. الشات بيكلم نفس الدوال دي لوحده.")
+        token = gr.Textbox(label="كلمة سر جهاز الكلود (WORKER_SECRET)",
+                           type="password")
+        with gr.Tab("الحالة"):
+            health_out = gr.Textbox(label="النتيجة")
+            gr.Button("افحص الجهاز").click(
+                gr_health, inputs=[token], outputs=[health_out],
+                api_name="health")
+        with gr.Tab("قص الخلفية"):
+            bg_file = gr.File(label="الصورة", type="filepath")
+            bg_mode = gr.Radio(["studio", "transparent", "color"],
+                               value="studio", label="الخلفية")
+            bg_color = gr.Textbox(value="#ffffff", label="لون الخلفية")
+            bg_out = gr.File(label="النتيجة")
+            gr.Button("غيّر الخلفية").click(
+                gr_bg_remove, inputs=[token, bg_file, bg_mode, bg_color],
+                outputs=[bg_out], api_name="bg_remove")
+        with gr.Tab("تحسين صورة"):
+            en_file = gr.File(label="الصورة", type="filepath")
+            en_scale = gr.Slider(1, 4, value=2, step=0.5, label="التكبير")
+            en_out = gr.File(label="النتيجة")
+            gr.Button("علّي الجودة").click(
+                gr_enhance, inputs=[token, en_file, en_scale],
+                outputs=[en_out], api_name="enhance")
+        with gr.Tab("تفريغ"):
+            tr_file = gr.File(label="صوت أو فيديو", type="filepath")
+            tr_lang = gr.Textbox(label="اللغة (فاضي = تلقائي، ar للعربي)")
+            tr_out = gr.Textbox(label="التفريغ JSON", lines=10)
+            gr.Button("فرّغ").click(
+                gr_transcribe, inputs=[token, tr_file, tr_lang],
+                outputs=[tr_out], api_name="transcribe")
+        with gr.Tab("مونتاج"):
+            mo_files = gr.File(label="الفيديو أو المقاطع", type="filepath",
+                               file_count="multiple")
+            mo_start = gr.Number(value=0, label="من ثانية")
+            mo_end = gr.Number(value=0, label="لثانية (0 = للآخر)")
+            mo_text = gr.Textbox(label="نص على الفيديو (اختياري)")
+            mo_out = gr.File(label="النتيجة")
+            gr.Button("اعمل مونتاج").click(
+                gr_montage,
+                inputs=[token, mo_files, mo_start, mo_end, mo_text],
+                outputs=[mo_out], api_name="montage")
+        with gr.Tab("تعليق صوتي"):
+            vo_text = gr.Textbox(label="النص", lines=4)
+            vo_speed = gr.Slider(0.5, 2, value=1, step=0.05, label="السرعة")
+            vo_out = gr.File(label="الصوت")
+            gr.Button("سجّل التعليق").click(
+                gr_voiceover, inputs=[token, vo_text, vo_speed],
+                outputs=[vo_out], api_name="voiceover")
+        with gr.Tab("تحليل فيديو"):
+            va_url = gr.Textbox(label="رابط فيديو عام")
+            va_frames = gr.Number(value=8, label="عدد اللقطات")
+            va_lang = gr.Textbox(label="اللغة (فاضي = تلقائي)")
+            va_out = gr.Textbox(label="النتيجة JSON", lines=10)
+            gr.Button("حلّل").click(
+                gr_video_analyze, inputs=[token, va_url, va_frames, va_lang],
+                outputs=[va_out], api_name="video_analyze")
+        with gr.Tab("موظف المتصفح"):
+            bt_url = gr.Textbox(label="رابط الموقع")
+            bt_steps = gr.Textbox(value="[]", label="الخطوات JSON")
+            bt_approved = gr.Checkbox(label="موافق على الخطوات الحساسة")
+            bt_out = gr.Textbox(label="النتيجة JSON", lines=10)
+            gr.Button("نفّذ").click(
+                gr_browser_task,
+                inputs=[token, bt_url, bt_steps, bt_approved],
+                outputs=[bt_out], api_name="browser_task")
+    return demo
+
+
+demo = None
+try:
+    demo = build_demo()
+except Exception:
+    demo = None  # FastAPI/Docker وjobs.py يشتغلوا حتى لو Gradio مش متركب
+
+
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
+    if os.environ.get("WORKER_MODE") == "fastapi":
+        import uvicorn
+        uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
+    else:
+        if demo is None:
+            demo = build_demo()
+        demo.queue().launch(server_name="0.0.0.0",
+                            server_port=int(os.environ.get("PORT", "7860")))

@@ -34,7 +34,10 @@ export default {
     if (url.pathname === "/health") {
       const checks = await Promise.all(devices.map(async (d) => {
         try {
-          const r = await fetch(d.replace(/\/$/, "") + "/health",
+          // Gradio بيرد على /config وFastAPI على /health
+          let r = await fetch(d.replace(/\/$/, "") + "/config",
+            { signal: AbortSignal.timeout(8000) });
+          if (!r.ok) r = await fetch(d.replace(/\/$/, "") + "/health",
             { signal: AbortSignal.timeout(8000) });
           return { device: d, awake: r.ok };
         } catch { return { device: d, awake: false }; }
@@ -69,7 +72,10 @@ export default {
   // Cron كل ١٠ دقايق (من إعدادات الـ Worker): ping خفيف قبل حد الخمول
   async scheduled(event, env, ctx) {
     const devices = [env.WORKER_URL, env.WORKER_URL_2].filter(Boolean);
-    ctx.waitUntil(Promise.all(devices.map((d) =>
-      fetch(d.replace(/\/$/, "") + "/health").catch(() => null))));
+    ctx.waitUntil(Promise.all(devices.map(async (d) => {
+      const base = d.replace(/\/$/, "");
+      const r = await fetch(base + "/config").catch(() => null);
+      if (!r || !r.ok) await fetch(base + "/health").catch(() => null);
+    })));
   },
 };

@@ -469,7 +469,12 @@ function workerScheduled_(topic) {
     بس بصراحة سياسات المجاني ممكن تنيّم الجهاز رغم كده. */
 function keepAliveWorker_() {
   [prop_('WORKER_URL'), prop_('WORKER_URL_2')].filter(Boolean).forEach(function (u) {
-    try { UrlFetchApp.fetch(u.replace(/\/$/, '') + '/health', { muteHttpExceptions: true }); }
+    try { // Gradio بيرد على /config وFastAPI على /health
+      var base = u.replace(/\/$/, '');
+      var r = UrlFetchApp.fetch(base + '/config', { muteHttpExceptions: true });
+      if (r.getResponseCode() >= 400)
+        UrlFetchApp.fetch(base + '/health', { muteHttpExceptions: true });
+    }
     catch (e) {}
   });
 }
