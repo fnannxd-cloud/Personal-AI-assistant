@@ -24,7 +24,15 @@ function loadChat(fetchImpl) {
     store: { get: (k, d) => data[k] ?? d, set: (k, v) => { data[k] = v; } },
     reply: t => t,
     taskReply: async (label, steps, fn) => fn(),
-    workerDevices: () => [],
+    workerDevices: () => data.worker?.url ? [{ url: data.worker.url, token: '' }] : [],
+    workerCfg: () => data.worker?.url ? data.worker : null,
+    workerTool: async (name, args) => {
+      calls.push({ tool: name, args });
+      if (name === 'n8n_webhook' && data.failWebhook)
+        throw new Error('n8n الداخلي رد بخطأ 404');
+      return { json: { ok: true, engine: 'builtin',
+        message: 'سير العمل المدمج شغال يا صاحبي 🔀' } };
+    },
     wakeReply: async () => 'WAKE',
     fetchT: async (url, opt) => { calls.push({ url, opt }); return fetchImpl(url, opt); },
   };
@@ -49,8 +57,8 @@ const res = (ok, status, text) => ({ ok, status, text: async () => text });
 // ٢) ربط من غير رابط: إرشادات، وتشغيل من غير ربط: إرشادات
 {
   const { ctx } = loadChat(async () => res(true, 200, '{}'));
-  assert.ok(ctx.n8nCommand('اربط n8n', null).includes('README-AR'));
-  assert.ok(ctx.n8nCommand('شغّل سير عمل n8n', null).includes('مش مربوط'));
+  assert.ok(ctx.n8nCommand('اربط n8n', null).includes('جهاز الكلود'));
+  assert.ok(ctx.n8nCommand('شغّل سير عمل n8n', null).includes('اربط جهاز الكلود'));
   console.log('PASS n8n: guidance when not connected');
 }
 // ٣) تشغيل افتراضي: بينادي webhook/assistant بالسر ويرجع النتيجة
@@ -65,7 +73,7 @@ const res = (ok, status, text) => ({ ok, status, text: async () => text });
   assert.equal(JSON.parse(calls[0].opt.body).source, 'assistant-chat');
   console.log('PASS n8n: run default webhook with secret');
 }
-// ٤) مسار مسمى + 404 عربي واضح
+// ٤) مسار مسمى + 404: من غير جهاز كلود خطأ عربي، ومعاه احتياطي مدمج ناجح
 {
   const { ctx, calls } = loadChat(async () => res(false, 404, 'not found'));
   ctx.saveN8n('https://x-n8n.hf.space', 'assistant', '');
@@ -73,6 +81,27 @@ const res = (ok, status, text) => ({ ok, status, text: async () => text });
     /مش مفعّل/);
   assert.equal(calls[0].url, 'https://x-n8n.hf.space/webhook/news');
   console.log('PASS n8n: named path, 404 explained in Arabic');
+}
+{
+  const { ctx, calls, data } = loadChat(async () => res(false, 404, 'not found'));
+  data.worker = { url: 'https://worker.hf.space' };
+  ctx.saveN8n('https://x-n8n.hf.space', 'assistant', '');
+  const t = await ctx.n8nCommand('شغّل سير عمل n8n', null);
+  assert.ok(t.includes('سير العمل المدمج شغال'));
+  assert.ok(t.includes('404'));
+  assert.ok(calls.some(c => c.tool === 'workflow_run'));
+  console.log('PASS n8n: external 404 falls back to builtin success');
+}
+// ٤ب) مدمج: n8n_webhook وقع 404 -> workflow_run ينجح بملحوظة صريحة
+{
+  const { ctx, calls, data } = loadChat(async () => res(true, 200, '{}'));
+  data.worker = { url: 'https://worker.hf.space' };
+  data.failWebhook = true;
+  const t = await ctx.n8nCommand('شغّل سير عمل n8n', null);
+  assert.ok(t.includes('سير العمل المدمج شغال'));
+  assert.ok(t.includes('نفّذت بالمدمج'));
+  assert.deepEqual(calls.map(c => c.tool), ['n8n_webhook', 'workflow_run']);
+  console.log('PASS n8n: embedded 404 falls back to builtin success');
 }
 // ٥) حالة النوم تشمل n8n صاحي/نايم
 {

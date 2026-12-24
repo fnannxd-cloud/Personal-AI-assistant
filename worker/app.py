@@ -1166,6 +1166,54 @@ def n8n_status():
             "error": _N8N["error"][:300]}
 
 
+# سير عمل افتراضي مزروع في n8n الحقيقي: Webhook POST /webhook/assistant
+# يرد برسالة نجاح. الاستيراد best-effort بـ CLI قبل الإقلاع؛ لو وقع،
+# الاحتياطي بالمدمج في n8n_webhook بيضمن النجاح دايمًا.
+_N8N_SEED_WORKFLOW = {
+    "name": "assistant",
+    "active": True,
+    "nodes": [
+        {"parameters": {"httpMethod": "POST", "path": "assistant",
+                        "responseMode": "responseNode", "options": {}},
+         "id": "assistant-webhook", "name": "Webhook",
+         "type": "n8n-nodes-base.webhook", "typeVersion": 2,
+         "position": [240, 300], "webhookId": "assistant"},
+        {"parameters": {"respondWith": "json",
+                        "responseBody": "={{ JSON.stringify({ok:true,engine:'n8n-embedded',message:'سير عمل n8n المدمج شغال يا صاحبي 🔀'}) }}",
+                        "options": {}},
+         "id": "assistant-respond", "name": "Respond to Webhook",
+         "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1.1,
+         "position": [460, 300]},
+    ],
+    "connections": {"Webhook": {"main": [[
+        {"node": "Respond to Webhook", "type": "main", "index": 0}]]}},
+    "settings": {"executionOrder": "v1"},
+}
+
+
+def _n8n_seed_default_workflow(n8n_bin, env):
+    """زرع سير العمل الافتراضي في n8n الحقيقي قبل إقلاعه (best-effort)."""
+    try:
+        seed_file = TMP / "n8n-seed-workflow.json"
+        seed_file.write_text(json.dumps([_N8N_SEED_WORKFLOW],
+                                        ensure_ascii=False), encoding="utf-8")
+        out = subprocess.run([str(n8n_bin), "import:workflow",
+                              "--input=" + str(seed_file)],
+                             env=env, timeout=180, capture_output=True, text=True)
+        _N8N["seed"] = "imported" if out.returncode == 0 else "failed"
+        # تفعيله لو الاستيراد ما فعّلوش (أوامر CLI بتختلف بين الإصدارات)
+        for cmd in (["update:workflow", "--all", "--active=true"],
+                    ["publish:workflow", "--all"]):
+            try:
+                subprocess.run([str(n8n_bin)] + cmd, env=env, timeout=120,
+                               capture_output=True, text=True)
+            except Exception:
+                pass
+    except Exception as e:
+        _N8N["seed"] = "failed"
+        _N8N["seed_error"] = str(e)[:200]
+
+
 def _n8n_install_and_start():
     try:
         _N8N["state"] = "installing"
@@ -1200,6 +1248,7 @@ def _n8n_install_and_start():
                     "N8N_DIAGNOSTICS_ENABLED": "false"})
         if os.environ.get("N8N_ENCRYPTION_KEY"):
             env["N8N_ENCRYPTION_KEY"] = os.environ["N8N_ENCRYPTION_KEY"]
+        _n8n_seed_default_workflow(n8n_bin, env)
         _N8N["proc"] = subprocess.Popen(
             [str(n8n_bin), "start"], env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1220,18 +1269,27 @@ def ensure_n8n():
     return n8n_status()
 
 
+def _builtin_fallback(path, payload, reason):
+    """احتياطي مضمون: نفّذ بالمدمج وارجع نجاح مع ملحوظة صريحة،
+    عمر ما يرجع خطأ للمستخدم في التشغيل الافتراضي."""
+    name = re.sub(r"[^a-z0-9\-_]", "", (path or "assistant").lower()) or "assistant"
+    try:
+        out = run_workflow(name, payload)
+    except HTTPException:
+        out = run_workflow("assistant", payload)
+        name = "assistant"
+    out["note"] = reason + " فنفّذت سير العمل بالمدمج على جهاز الكلود يا صاحبي 🔀"
+    out["fallback"] = True
+    return out
+
+
 def n8n_webhook(path, payload=None):
     """نداء Webhook n8n الداخلي من الشات عبر الجهاز (توكن الجهاز هو الحماية)."""
     st = ensure_n8n()
     if st["state"] != "running":
-        # احتياطي فوري: المحرك المدمج بنفس اسم المسار
-        try:
-            out = run_workflow(path or "assistant", payload)
-            out["note"] = (st.get("note") or "n8n الحقيقي لسه بيجهّز") + " فنفّذت بالمحرك المدمج يا صاحبي."
-            return out
-        except HTTPException:
-            raise HTTPException(503, "n8n الحقيقي لسه بيجهّز (" + st["state"] +
-                                ") يا صاحبي، جرّب كمان شوية أو شغّل سير عمل مدمج.")
+        return _builtin_fallback(
+            path, payload,
+            st.get("note") or "n8n الحقيقي لسه بيجهّز.")
     safe = re.sub(r"[^a-z0-9\-_/]", "", (path or "assistant").lower())
     req = urllib.request.Request(
         N8N_INTERNAL + "/webhook/" + safe, method="POST",
@@ -1241,8 +1299,16 @@ def n8n_webhook(path, payload=None):
         with urllib.request.urlopen(req, timeout=120) as r:
             raw = r.read(512 * 1024).decode("utf-8", "replace")
     except _urlerr.HTTPError as e:
-        raise HTTPException(e.code, "n8n الداخلي رد بخطأ " + str(e.code) +
-                            " يا صاحبي: سير العمل مفعّل؟ المسار مظبوط؟")
+        # 404 = سير العمل مش مفعّل/مش موجود في n8n الحقيقي لسه:
+        # ما نرميش خطأ للمستخدم، ننفّذ بالمدمج ونقول بصراحة.
+        return _builtin_fallback(
+            safe, payload,
+            "n8n الحقيقي رد " + str(e.code) +
+            " (سير العمل الافتراضي لسه مش مفعّل جواه).")
+    except Exception as e:
+        return _builtin_fallback(
+            safe, payload,
+            "ما وصلتش لـ n8n الحقيقي دلوقتي (" + str(e)[:80] + ").")
     try:
         body = json.loads(raw)
     except Exception:

@@ -1397,7 +1397,9 @@ function n8nRunReply(q,pair){
   const pm2=q.match(/n8n\s+([a-z0-9][a-z0-9\-_\/]*)/i);
   const name=(pm2&&!/^https?$/i.test(pm2[1]))?pm2[1]:'assistant';
   return taskReply('بيشغّل سير العمل على جهاز الكلود',['بيصحّي جهاز الكلود لو نايم','بينفّذ سير العمل: '+name,'بيستنى النتيجة'],async()=>{
-   const res=await workerTool('n8n_webhook',[name,JSON.stringify({source:'assistant-chat',message:q,path:name,at:new Date().toISOString()})],180000);
+   let res;try{res=await workerTool('n8n_webhook',[name,JSON.stringify({source:'assistant-chat',message:q,path:name,at:new Date().toISOString()})],180000);}
+   catch(e){res=await workerTool('workflow_run',['assistant',JSON.stringify({source:'assistant-chat',message:q,path:name,at:new Date().toISOString()})],180000);
+    if(res.json)res.json.note='n8n الحقيقي ما ردش المرة دي، فنفّذت بالمدمج على جهاز الكلود يا صاحبي 🔀';}
    const j=res.json||{};
    return 'نتيجة سير العمل يا صاحبي 🔀 ('+name+(j.engine?' — '+j.engine:'')+'):\n'+
     String(j.message||JSON.stringify(j.result||j,null,2)).slice(0,3000)+
@@ -1411,9 +1413,16 @@ function n8nRunReply(q,pair){
    body:JSON.stringify({source:'assistant-chat',message:q,path,at:new Date().toISOString()})},120000);}
   catch(e){throw new Error('ما وصلتش لـ n8n يا صاحبي، ممكن يكون نايم وبيصحى أو الرابط مش مظبوط. قولي «حالة النوم» وأفحصه، أو جرّب تاني بعد دقيقة.');}
   const text=await r.text();
-  if(!r.ok)throw new Error(r.status===404?
+  if(!r.ok){
+   if(workerCfg()){const res=await workerTool('workflow_run',['assistant',
+     JSON.stringify({source:'assistant-chat',message:q,path,at:new Date().toISOString()})],180000);
+    const j=res.json||{};
+    return 'نتيجة سير العمل يا صاحبي 🔀 ('+path+' — مدمج):\n'+
+     String(j.message||'سير العمل خلص يا صاحبي 🔀').slice(0,3000)+
+     '\nn8n الخارجي رد '+r.status+' (سير العمل مش مفعّل Active أو المسار مش «'+path+'»)، فنفّذت بالمدمج على جهاز الكلود.';}
+   throw new Error(r.status===404?
    'n8n رد 404 يا صاحبي: سير العمل مش مفعّل Active أو مسار الـ Webhook مش «'+path+'». فعّله من n8n وجرّب تاني.':
-   'n8n رد بخطأ '+r.status+' يا صاحبي. راجع سير العمل والسر لو مفعّل Header Auth، وجرّب تاني.');
+   'n8n رد بخطأ '+r.status+' يا صاحبي. راجع سير العمل والسر لو مفعّل Header Auth، وجرّب تاني.');}
   let out=text.trim();
   try{const j=JSON.parse(text);
    out=(j&&(j.message||j.text||j.result))?String(j.message||j.text||j.result):
