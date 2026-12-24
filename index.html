@@ -1,7 +1,13 @@
 <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مساعدي الشخصي</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f5;color:#123}header{background:#0b6e5d;color:#fff;padding:14px 18px;font-size:20px;font-weight:700}#chat{max-width:820px;margin:0 auto;padding:16px 12px 130px}.msg{padding:10px 14px;border-radius:16px;margin:8px 0;max-width:85%;line-height:1.8;white-space:pre-wrap}.me{background:#0b6e5d;color:#fff;margin-right:auto}.bot{background:#fff;border:1px solid #dde5e1}.tools button{border:0;background:#eef3f1;border-radius:10px;padding:4px 10px;margin:2px;cursor:pointer}#bar{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ddd;padding:10px}.row{max-width:820px;margin:0 auto;display:flex;gap:8px}input[type=text]{flex:1;padding:12px;border:1px solid #ccc;border-radius:14px;font-size:16px}button.big{background:#0b6e5d;color:#fff;border:0;border-radius:14px;padding:12px 18px;font-size:16px;cursor:pointer}.dots span{display:inline-block;width:8px;height:8px;background:#0b6e5d;border-radius:50%;margin:2px;animation:b 1s infinite}.dots span:nth-child(2){animation-delay:.2s}.dots span:nth-child(3){animation-delay:.4s}@keyframes b{0%,100%{opacity:.2}50%{opacity:1}}</style></head>
+<style>body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f5;color:#123}header{background:#0b6e5d;color:#fff;padding:14px 18px;font-size:20px;font-weight:700}#chat{max-width:820px;margin:0 auto;padding:16px 12px 130px}.msg{padding:10px 14px;border-radius:16px;margin:8px 0;max-width:85%;line-height:1.8;white-space:pre-wrap}.me{background:#0b6e5d;color:#fff;margin-right:auto}.bot{background:#fff;border:1px solid #dde5e1}.tools button{border:0;background:#eef3f1;border-radius:10px;padding:4px 10px;margin:2px;cursor:pointer}#bar{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ddd;padding:10px}.row{max-width:820px;margin:0 auto;display:flex;gap:8px}input[type=text]{flex:1;padding:12px;border:1px solid #ccc;border-radius:14px;font-size:16px}button.big{background:#0b6e5d;color:#fff;border:0;border-radius:14px;padding:12px 18px;font-size:16px;cursor:pointer}.dots span{display:inline-block;width:8px;height:8px;background:#0b6e5d;border-radius:50%;margin:2px;animation:b 1s infinite}.dots span:nth-child(2){animation-delay:.2s}.dots span:nth-child(3){animation-delay:.4s}@keyframes b{0%,100%{opacity:.2}50%{opacity:1}}#menu{display:none;position:fixed;bottom:84px;right:12px;background:#fff;border:1px solid #ddd;border-radius:16px;box-shadow:0 8px 30px #0002;padding:8px;z-index:9}
+#menu button{display:block;width:230px;text-align:right;background:none;border:0;padding:12px;font-size:16px;cursor:pointer;border-radius:10px}#menu button:hover{background:#eef3f1}
+#modal{display:none;position:fixed;inset:0;background:#0006;z-index:10}#box{background:#fff;max-width:480px;margin:12vh auto;border-radius:20px;padding:24px;text-align:center}
+#dot{width:70px;height:70px;border-radius:50%;background:#8b0000;margin:24px auto}#dot.on{background:#e00;box-shadow:0 0 0 12px #f003}
+#box button{border:0;border-radius:12px;padding:12px 18px;font-size:16px;cursor:pointer;margin:4px}.primary{background:#0b6e5d;color:#fff}</style></head>
 <body><header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="bar"><div class="row"><button class="big" id="rec">🎙️ سجّل</button><label class="big" style="cursor:pointer">📎<input type="file" id="file" hidden></label><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button></div>
+<div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
+<div id="bar"><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
 const chat=document.getElementById('chat'),inp=document.getElementById('inp');
 function add(t,who){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);
@@ -32,14 +38,29 @@ function handle(q){const userEl=add(q,'me');const ut=document.createElement('div
 document.getElementById('send').onclick=()=>{if(inp.value.trim()){handle(inp.value.trim());inp.value='';}};
 inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('send').click();};
 document.getElementById('file').onchange=e=>{const f=e.target.files[0];if(f)reply('استلمت الملف يا صاحبي: '+f.name+' ('+Math.round(f.size/1024)+' كيلوبايت)');};
-let recorder,chunks=[];
-document.getElementById('rec').onclick=async()=>{const btn=document.getElementById('rec');
- if(recorder&&recorder.state==='recording'){recorder.stop();btn.textContent='🎙️ سجّل';return;}
- try{const s=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(s);
-  recorder.ondataavailable=e=>chunks.push(e.data);
-  recorder.onstop=()=>{const blob=new Blob(chunks,{type:'audio/webm'});const a=document.createElement('audio');a.controls=true;a.src=URL.createObjectURL(blob);
-   const d=add('الريكورد جاهز يا صاحبي، اكتب جنبه «اتدرب» لو عايزني أتعلم نطقك.','bot');d.appendChild(document.createElement('br'));d.appendChild(a);s.getTracks().forEach(t=>t.stop());};
-  recorder.start();btn.textContent='⏹️ وقّف';}
- catch(e){reply('المايك مش شغال يا صاحبي. دوس «سجّل» تاني واختار «سماح»، أو ارفع مقطع صوتي من 📎.');}};
+let recorder,chunks=[],recBlob=null,recStream=null;
+const menu=document.getElementById('menu'),modal=document.getElementById('modal');
+document.getElementById('plus').onclick=()=>menu.style.display=menu.style.display==='block'?'none':'block';
+document.getElementById('mUpload').onclick=()=>{menu.style.display='none';document.getElementById('file').click();};
+document.getElementById('mCam').onclick=()=>{menu.style.display='none';const f=document.getElementById('file');f.accept='image/*';f.capture='environment';f.click();};
+document.getElementById('mYt').onclick=()=>{menu.style.display='none';const u=prompt('حط رابط فيديو اليوتيوب يا صاحبي');if(u)handle('حلّل الفيديو ده: '+u);};
+function showRec(state){document.getElementById('mStart').style.display=state==='idle'?'':'none';
+ document.getElementById('mStop').style.display=state==='rec'?'':'none';
+ document.getElementById('mAgain').style.display=state==='done'?'':'none';
+ document.getElementById('mAdd').style.display=state==='done'?'':'none';
+ document.getElementById('dot').className=state==='rec'?'on':'';}
+document.getElementById('mRec').onclick=()=>{menu.style.display='none';modal.style.display='block';document.getElementById('prev').innerHTML='';showRec('idle');};
+document.getElementById('mClose').onclick=()=>{modal.style.display='none';if(recStream)recStream.getTracks().forEach(t=>t.stop());};
+async function startRec(){try{recStream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(recStream);
+ recorder.ondataavailable=e=>chunks.push(e.data);
+ recorder.onstop=()=>{recBlob=new Blob(chunks,{type:'audio/webm'});const a=document.createElement('audio');a.controls=true;a.src=URL.createObjectURL(recBlob);
+  const prev=document.getElementById('prev');prev.innerHTML='';prev.appendChild(a);showRec('done');recStream.getTracks().forEach(t=>t.stop());};
+ recorder.start();showRec('rec');}catch(e){modal.style.display='none';reply('المايك مش شغال يا صاحبي. دوس ➕ واختار سجّل ريكورد تاني واختار «سماح»، أو ارفع مقطع صوتي.');}}
+document.getElementById('mStart').onclick=startRec;
+document.getElementById('mAgain').onclick=()=>{document.getElementById('prev').innerHTML='';startRec();};
+document.getElementById('mStop').onclick=()=>recorder&&recorder.stop();
+document.getElementById('mAdd').onclick=()=>{modal.style.display='none';if(!recBlob)return;
+ const pair={q:'ريكورد'};const d=add('الريكورد اتضاف يا صاحبي، اكتب جنبه «اتدرب» لو عايزني أتعلم نطقك.','bot',pair);pair.botEl=d;
+ const a=document.createElement('audio');a.controls=true;a.src=URL.createObjectURL(recBlob);d.appendChild(document.createElement('br'));d.appendChild(a);};
 
 </script></body></html>
