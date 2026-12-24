@@ -413,6 +413,16 @@ def voiceover(req: VoiceReq, x_worker_token: str | None = Header(None),
 # أسماء الـ API: health / bg_remove / enhance / transcribe / montage /
 # voiceover / video_analyze / browser_task
 
+try:
+    import spaces  # ZeroGPU: لازم دالة @spaces.GPU وإلا الـ Space يقع
+except Exception:
+    class _Spaces:
+        @staticmethod
+        def GPU(fn=None, **kw):
+            return fn if fn else (lambda f: f)
+    spaces = _Spaces()
+
+
 def _gr_check(token):
     """فحص التوكن جوه دوال Gradio (مفيش هيدرز في بروتوكول الـ queue)."""
     import gradio as gr
@@ -458,6 +468,7 @@ def gr_health(token):
     return json.dumps(health(), ensure_ascii=False)
 
 
+@spaces.GPU
 def gr_bg_remove(token, file, mode="studio", color="#ffffff"):
     _gr_check(token)
     resp = _gr_run(bg_remove(file=_gr_upload(_gr_path(file)),
@@ -474,6 +485,7 @@ def gr_enhance(token, file, scale=2.0):
     return _gr_save(resp.body, ".jpg")
 
 
+@spaces.GPU
 def gr_transcribe(token, file, language=""):
     _gr_check(token)
     result = _gr_run(transcribe(file=_gr_upload(_gr_path(file)),
