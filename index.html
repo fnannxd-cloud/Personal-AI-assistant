@@ -7,16 +7,19 @@ const chat=document.getElementById('chat'),inp=document.getElementById('inp');
 function add(t,who){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);
  if(who==='bot'){const tools=document.createElement('div');tools.className='tools';
   const r=document.createElement('button');r.textContent='🔄 إعادة التفكير';r.onclick=()=>reply('هفكر فيها بشكل مختلف يا صاحبي: '+t);
-  const del=document.createElement('button');del.textContent='🗑️ مسح';del.onclick=()=>{const keep=prompt('أفتكر حاجة معينة وأنسى الباقي؟ اكتب الحاجة المهمة أو سيبها فاضية للمسح الكلي');if(keep)localStorage.setItem('keep',keep);d.remove();};
+  const del=document.createElement('button');del.textContent='🗑️ مسح';del.onclick=()=>{const keep=prompt('أمسح الرسالة يا صاحبي؟ لو عايزني أفتكر حاجة معينة اكتبها وأنسى الباقي، أو سيبها فاضية للمسح الكلي. كنسل = مش همسح.');if(keep===null)return;if(keep.trim())localStorage.setItem('keep',keep.trim());d.remove();};
   tools.append(r,del);d.appendChild(tools);}
  window.scrollTo(0,document.body.scrollHeight);return d;}
 function reply(t){const d=add('','bot');d.innerHTML='<span class="dots"><span></span><span></span><span></span></span>';
  setTimeout(()=>{d.textContent=t;addTools(d);},600);}
 function addTools(d){const tools=document.createElement('div');tools.className='tools';
  const r=document.createElement('button');r.textContent='🔄 إعادة التفكير';r.onclick=()=>reply('بفهم مختلف يا صاحبي، دي محاولة تانية.');
- const del=document.createElement('button');del.textContent='🗑️ مسح';del.onclick=()=>d.remove();
+ const del=document.createElement('button');del.textContent='🗑️ مسح';del.onclick=()=>{const keep=prompt('أمسح الرد يا صاحبي؟ اكتب حاجة أفتكرها أو سيبها فاضية. كنسل = مش همسح.');if(keep===null)return;if(keep.trim())localStorage.setItem('keep',keep.trim());d.remove();};
  tools.append(r,del);d.appendChild(tools);}
-function handle(q){add(q,'me');
+function handle(q){const userEl=add(q,'me');const ut=document.createElement('div');ut.className='tools';
+ const ed=document.createElement('button');ed.textContent='✏️ تعديل';ed.onclick=()=>{inp.value=q;inp.focus();};
+ const ud=document.createElement('button');ud.textContent='🗑️ مسح';ud.onclick=()=>{if(!confirm('أمسح كلامك وردي عليه يا صاحبي؟'))return;const n=userEl.nextElementSibling;userEl.remove();if(n&&n.classList.contains('bot'))n.remove();};
+ ut.append(ed,ud);userEl.appendChild(ut);
  if(q.includes('افتكر')){localStorage.setItem('mem',q.replace(/افتكر إن?/,'').trim());return reply('حفظتها يا صاحبي.');}
  if(q.includes('اعرض الحالة')||q.includes('الحالة'))return reply('أنا شغال من GitHub Pages يا صاحبي، والذاكرة المحلية: '+(localStorage.getItem('mem')||'فاضية'));
  if(q.includes('تعليق صوتي')||q.includes('تعليق صوتى')){const u=new SpeechSynthesisUtterance(q.replace(/اعملي|اعملى|تعليق صوتي|تعليق صوتى/g,''));u.lang='ar-EG';speechSynthesis.speak(u);return reply('بسجّل التعليق الصوتي بصوت الجهاز يا صاحبي، اسمعه دلوقتي.');}
