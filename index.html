@@ -26,7 +26,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 <div id="bar"><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
 const chat=document.getElementById('chat'),inp=document.getElementById('inp');
-let lastPick={},pending=null,lastImage=null,lastFileText='';
+let lastPick={},pending=null,activePending=null,lastImage=null,lastFileText='',queue=Promise.resolve();
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){localStorage.setItem(k,JSON.stringify(v))}};
 function pick(key,arr){let i;do{i=Math.floor(Math.random()*arr.length)}while(arr.length>1&&i===lastPick[key]);lastPick[key]=i;return arr[i];}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -39,22 +39,48 @@ function confirmDelete(pair){const keep=prompt('أمسح الرسالة وردي
  if(keep===null)return;if(keep.trim()){const m=store.get('memory',[]);m.push(keep.trim());store.set('memory',m);}
  if(pair){pair.userEl&&pair.userEl.remove();pair.botEl&&pair.botEl.remove();}}
 function add(t,who,pair){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);addTools(d,pair||{},who==='bot');scroll();return d;}
-function reply(t,pair){const d=document.createElement('div');d.className='msg bot';d.innerHTML='<span class="dots"><span></span><span></span><span></span></span>';chat.appendChild(d);scroll();
- const p={el:d,pair:pair||{},timer:setTimeout(()=>{if(pending===p)pending=null;d.textContent=t;addTools(d,p.pair,true);if(pair)pair.botEl=d;scroll();},500)};
- pending=p;showPending(p);return d;}
+function guessLabel(q){q=q||'';
+ if(/جدول/.test(q)&&/الساعة|أخبار/.test(q))return 'بيجدول الشغل على السيرفر السحابي…';
+ if(/جدول/.test(q))return 'بيجهّز الجدول في ملف مؤطّر…';
+ if(/ملف ورد|ملف وورد/.test(q))return 'بيجهّز ملف الوورد…';
+ if(/إكسيل|اكسيل|شيت/.test(q))return 'بيجهّز شيت الإكسيل…';
+ if(/بوربوينت|باوربوينت|عرض/.test(q))return 'بيجهّز العرض…';
+ if(/pdf/i.test(q))return 'بيجهّز الـ PDF…';
+ if(/تعليق صوتي|تعليق صوتى/.test(q))return 'بيسجّل التعليق الصوتي…';
+ if(/صورة|خلفية|جودة/.test(q))return 'بيشتغل على الصورة…';
+ if(/ابحث|أخبار|اخبار|دور على/.test(q))return 'بيبحث دلوقتي…';
+ if(/عقار|شقة|فيلا|إيجار|تمليك|مدينتي|الرحاب/.test(q))return 'بيفرز الإعلانات…';
+ if(/فيديو|youtube|youtu/.test(q))return 'بيحلل الفيديو…';
+ return 'بيجهّز الرد…';}
+function createPending(pair,label){const d=document.createElement('div');d.className='msg bot';chat.appendChild(d);
+ const p={el:d,pair:pair||{},label:label||'بيجهّز الرد…',pct:5,cancelled:false,controller:null,finished:false};
+ p.render=()=>{if(p.finished||p.cancelled)return;
+  d.innerHTML='<span class="dots"><span></span><span></span><span></span></span> '+esc(p.label)+' '+Math.round(p.pct)+'٪<progress value="'+p.pct+'" max="100"></progress>';
+  showPending(p);scroll();};
+ p.set=(pct,label)=>{if(label)p.label=label;p.pct=Math.max(p.pct,Math.min(99,pct));p.render();};
+ p.timer=setInterval(()=>{if(p.pct<90){p.pct+=(90-p.pct)*0.08;p.render();}},400);
+ p.finish=(out)=>{if(p.cancelled||p.finished)return d;p.finished=true;clearInterval(p.timer);
+  d.innerHTML='<span class="dots"><span></span><span></span><span></span></span> '+esc(p.label)+' 100٪<progress value="100" max="100"></progress>';scroll();
+  setTimeout(()=>{if(typeof out==='string')d.textContent=out;
+   else{d.textContent=(out&&out.text)||'تمام يا صاحبي.';if(out&&out.node)d.appendChild(out.node);}
+   addTools(d,p.pair,true);if(pair)pair.botEl=d;scroll();},180);
+  if(pending===p)pending=null;if(activePending===p)activePending=null;return d;};
+ pending=p;activePending=p;p.render();return p;}
+function reply(t,pair){if(activePending&&!activePending.finished)return activePending.finish(t);
+ const p=createPending(pair,'بيجهّز الرد…');return p.finish(t);}
 function showPending(p){const t=document.createElement('div');t.className='tools';
- const stop=document.createElement('button');stop.textContent='⏹️ إيقاف وتعديل';stop.onclick=()=>{clearTimeout(p.timer);pending=null;p.el.remove();if(p.pair&&p.pair.q){inp.value=p.pair.q;inp.focus();}};
- const cancel=document.createElement('button');cancel.textContent='❌ إلغاء ومسح';cancel.onclick=()=>{clearTimeout(p.timer);pending=null;p.el.remove();if(p.pair&&p.pair.userEl)p.pair.userEl.remove();};
+ const stop=document.createElement('button');stop.textContent='⏹️ إيقاف وتعديل';stop.onclick=()=>{p.cancelled=true;clearInterval(p.timer);if(p.controller)p.controller.abort();pending=null;if(activePending===p)activePending=null;p.el.remove();if(p.pair&&p.pair.q){inp.value=p.pair.q;inp.focus();}};
+ const cancel=document.createElement('button');cancel.textContent='❌ إلغاء ومسح';cancel.onclick=()=>{p.cancelled=true;clearInterval(p.timer);if(p.controller)p.controller.abort();pending=null;if(activePending===p)activePending=null;p.el.remove();if(p.pair&&p.pair.userEl)p.pair.userEl.remove();};
  t.append(stop,cancel);p.el.appendChild(t);}
-async function taskReply(label,steps,fn,pair){const d=document.createElement('div');d.className='msg bot';chat.appendChild(d);
- const p={el:d,pair:pair||{},cancelled:false};pending=p;
- for(let i=0;i<steps.length;i++){if(p.cancelled)return;
-  d.innerHTML='<span class="dots"><span></span><span></span><span></span></span> '+esc(label)+' — '+esc(steps[i])+' '+Math.round((i+1)/steps.length*100)+'٪<progress value="'+(i+1)+'" max="'+steps.length+'"></progress>';
-  showPending(p);scroll();await new Promise(r=>setTimeout(r,250));}
- try{const out=await fn();if(p.cancelled)return;pending=null;
-  if(typeof out==='string'){d.textContent=out;}else{d.textContent=out.text||'تمام يا صاحبي.';if(out.node)d.appendChild(out.node);}
- }catch(e){d.textContent='حصلت مشكلة يا صاحبي: '+e.message+' — جرّب تاني أو عدّل الطلب.';}
- addTools(d,p.pair,true);if(pair)pair.botEl=d;scroll();return d;}
+async function taskReply(label,steps,fn,pair){const p=(activePending&&!activePending.finished)?activePending:createPending(pair,label);
+ p.label=label.endsWith('…')?label:label+'…';
+ for(let i=0;i<steps.length;i++){if(p.cancelled)return;p.set(Math.round((i+1)/(steps.length+1)*100),label+' — '+steps[i]+'…');
+  await new Promise(r=>setTimeout(r,220));}
+ try{const out=await fn();if(p.cancelled)return;return p.finish(out);}
+ catch(e){if(p.cancelled)return;return p.finish('حصلت مشكلة يا صاحبي: '+e.message+' — جرّب تاني أو عدّل الطلب.');}}
+function fetchT(url,opts,ms){const c=new AbortController();const p=activePending;if(p)p.controller=c;
+ const t=setTimeout(()=>c.abort(),ms||25000);
+ return fetch(url,Object.assign({},opts||{},{signal:c.signal})).finally(()=>clearTimeout(t));}
 function downloadCard(name,blob,label){const url=URL.createObjectURL(blob);const card=document.createElement('div');card.className='card';
  card.innerHTML='<b>'+esc(name)+'</b><br>'+Math.max(1,Math.round(blob.size/1024))+' كيلوبايت<br>';
  const a=document.createElement('a');a.href=url;a.download=name;a.textContent='⬇️ '+(label||'تنزيل');card.appendChild(a);
@@ -88,7 +114,8 @@ async function office(q,pair){const framed=/إطار|اطار|برواز/.test(q
   return taskReply('بيجهّز الجدول في ملف مؤطّر',['بيجمع البيانات','بيرتب الجدول','بيحط الإطار'],async()=>{
    const rows=[['البند','القيمة','ملاحظة'],[topic,'—','عدّل القيم من الملف'],['بند ٢','—',''],['بند ٣','—','']];
    const blob=await makeDocx('جدول '+topic,['جدول منظم عن '+topic+' — املأ القيم حسب بياناتك يا صاحبي.'],rows,true);
-   return {text:'الجدول جاهز في ملف ورد مؤطّر يا صاحبي.',node:downloadCard('جدول-'+topic+'.docx',blob)};},pair);}
+   const wrap=document.createElement('div');wrap.append(downloadCard('جدول-'+topic+'.docx',blob),pdfTwin('جدول '+topic,rows));
+   return {text:'الجدول جاهز في ملف ورد مؤطّر يا صاحبي، ومعاه نسخة PDF بنفس الشكل.',node:wrap};},pair);}
  if(/إكسيل|اكسيل|xlsx|شيت/.test(q)){const topic=topicOf(q);
   return taskReply('بيجهّز شيت الإكسيل',['بيبني الجدول','بيضيف الصيغ'],async()=>{
    const rows=[['البند','المبلغ'],['بند ١',0],['بند ٢',0],['الإجمالي','=SUM(B2:B3)']];
@@ -107,7 +134,13 @@ async function office(q,pair){const framed=/إطار|اطار|برواز/.test(q
    return {text:'الملف جاهز يا صاحبي، فيه الجملة اللي طلبتها بالظبط من غير زيادات.',node:downloadCard(quoted[1].slice(0,40)+'.docx',blob)};}
   const blob=await makeDocx(topic,['مقدمة: '+topic+' من المواضيع المهمة اللي تستاهل فهم كويس وتطبيق عملي.','أهم النقاط: ابدأ بالأساسيات، طبّق خطوة خطوة، وراجع نتيجتك أول بأول.','خطة عملية: حدد هدفك، قسمه لخطوات صغيرة، ونفذ كل يوم جزء.','خاتمة: الاستمرارية أهم من الحماس المؤقت يا صاحبي.'],
    [['الخطوة','الوصف'],['١','الفهم'],['٢','التطبيق'],['٣','المراجعة']],framed);
-  return {text:'ملف الوورد عن «'+topic+'» جاهز يا صاحبي'+(framed?' بالإطار اللي طلبته.':'.'),node:downloadCard(topic+'.docx',blob)};},pair);}
+  if(framed){const wrap=document.createElement('div');wrap.append(downloadCard(topic+'.docx',blob),pdfTwin(topic,null));
+    return {text:'ملف الوورد عن «'+topic+'» جاهز يا صاحبي بالإطار اللي طلبته، ومعاه نسخة PDF.',node:wrap};}
+   return {text:'ملف الوورد عن «'+topic+'» جاهز يا صاحبي.',node:downloadCard(topic+'.docx',blob)};},pair);}
+function pdfTwin(title,rows){let inner='<h1 style="text-align:center">'+esc(title)+'</h1>';
+ if(rows)inner+='<table border="1" cellspacing="0" cellpadding="8" style="width:100%;border-collapse:collapse">'+rows.map(r=>'<tr>'+r.map(c=>'<td style="text-align:center">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</table>';
+ const html='<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>'+esc(title)+'</title></head><body style="font-family:sans-serif;padding:40px"><div style="border:6px double #B45309;padding:32px;min-height:85vh">'+inner+'</div><script>window.onload=()=>window.print()<\/script></body></html>';
+ return downloadCard(title+'.html',new Blob([html],{type:'text/html'}),'افتح واحفظ PDF');}
 /* ---------- Files & images ---------- */
 async function sha256(buf){const h=await crypto.subtle.digest('SHA-256',buf);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');}
 async function analyzeFile(f){const ext=(f.name.split('.').pop()||'').toLowerCase();const buf=await f.arrayBuffer();
@@ -143,22 +176,24 @@ function imageOp(q,pair){if(!lastImage)return reply('ارفع الصورة ال�
   wrap.append(prev,downloadCard('صورة-معدلة.jpg',blob));
   return {text:'خلصت يا صاحبي، دي النتيجة.',node:wrap};},pair);}
 /* ---------- Brain / search ---------- */
+const PERSONA='إنت صاحب ومساعد شخصي، بتكلم مصري بسيط وبتخاطب المستخدم «يا صاحبي» وبتنفذ على طول. رد على قد السؤال بالظبط: لو السؤال بسيط رد في سطر أو سطرين، ممنوع الحشو والمحاضرات والكلام بره الموضوع. لو مش فاهم قصد صاحبك اسأله سؤال توضيحي واحد قصير. لو شايفه بيعمل حاجة غلط قوله بإحساس الصداقة مش بمحاضرة.';
+function tidyReply(t,q){t=String(t||'').trim();if(q&&q.length<25&&t.length>600)t=t.slice(0,600).trim()+'…';return t;}
 async function cloudCall(action,data){const c=store.get('cloud',{});if(!c.url)return null;
- try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-  body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))});
+ try{const r=await fetchT(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+  body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))},25000);
   if(!r.ok)return null;const j=await r.json();return j&&j.ok!==false?j:null;}catch(e){return null;}}
 async function brainReply(q,pair){const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقة|فيلا|إيجار|تمليك|مدينتي|الرحاب/.test(q)?(store.get('reData','')||''):''});
- if(cloud&&cloud.text)return reply(cloud.text,pair);
+ if(cloud&&cloud.text)return reply(tidyReply(cloud.text,q),pair);
  const cfg=store.get('brain',{});
- if(cfg.ollama){try{const r=await fetch(cfg.ollama.replace(/\/$/,'')+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({model:cfg.model||'qwen2.5:3b',stream:false,messages:[{role:'system',content:'إنت صاحب ومساعد شخصي، بتكلم مصري بسيط وبتخاطب المستخدم يا صاحبي وبتنفذ على طول.'},{role:'user',content:q}]})});
-   if(r.ok){const j=await r.json();return reply(j.message.content,pair);}}catch(e){}}
+ if(cfg.ollama){try{const r=await fetchT(cfg.ollama.replace(/\/$/,'')+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({model:cfg.model||'qwen2.5:3b',stream:false,messages:[{role:'system',content:PERSONA},{role:'user',content:q}]})},25000);
+   if(r.ok){const j=await r.json();return reply(tidyReply(j.message.content,q),pair);}}catch(e){}}
  if(cfg.key){const keys=cfg.key.split(/[,;\n]/).map(k=>k.trim()).filter(Boolean);
   const models=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'];
   for(const key of keys){let quota=false;
-   for(const model of models){try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),
-    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:'إنت صاحب ومساعد، كلم مصري وخاطب يا صاحبي. '+q}]}]})});
-    if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.[0]?.text;if(t)return reply(t,pair);}
+   for(const model of models){try{const r=await fetchT('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:PERSONA+'\n\nصاحبك بيقول: '+q}]}]})},20000);
+    if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.[0]?.text;if(t)return reply(tidyReply(t,q),pair);}
     const e=await r.json().catch(()=>({}));const msg=e.error?.message||'';
     const sug=msg.match(/models\/(gemini-[\w.-]+)/i);if(sug&&!models.includes(sug[1]))models.push(sug[1]);
     if(r.status===429||/RESOURCE_EXHAUSTED/.test(msg)){quota=true;break;}
@@ -167,7 +202,7 @@ async function brainReply(q,pair){const cloud=await cloudCall('chat',{text:q,reD
  return null;}
 async function searchReply(q,pair){const topic=q.replace(/ابحث عن|دور على|أخبار|اخبار/g,'').trim();
  return taskReply('بيبحث دلوقتي',['بيسأل محرك البحث','بيجمع النتيجة'],async()=>{
-  try{const r=await fetch('https://api.duckduckgo.com/?q='+encodeURIComponent(topic)+'&format=json&no_html=1');
+  try{const r=await fetchT('https://api.duckduckgo.com/?q='+encodeURIComponent(topic)+'&format=json&no_html=1',{},12000);
    const j=await r.json();if(j.AbstractText)return 'لقيت ده يا صاحبي:\n'+j.AbstractText+(j.AbstractURL?'\nالمصدر: '+j.AbstractURL:'');}catch(e){}
   const card=document.createElement('div');card.className='card';
   card.innerHTML='افتح نتائج البحث المباشرة عن «'+esc(topic)+'»:<br>';
@@ -209,7 +244,79 @@ async function reReply(q,pair){
  const b=await brainReply(prompt,pair);if(b)return b;
  return reLocal(q,pair);}
 /* ---------- Main handle ---------- */
-async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
+function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
+ const p=createPending(pair,guessLabel(q));
+ queue=queue.then(async()=>{if(p.cancelled)return;activePending=p;pending=p;
+  try{await process(q,pair,p);}catch(e){if(!p.cancelled)p.finish('حصلت مشكلة يا صاحبي، جرّب تاني.');}
+  if(!p.finished&&!p.cancelled)p.finish('تمام يا صاحبي.');
+  logLearn(q,pair);});
+ return queue;}
+function logLearn(q,pair){if(store.get('learnAuto',true)===false)return;
+ const log=store.get('learnLog',[]);log.push({q,at:new Date().toISOString()});
+ store.set('learnLog',log.slice(-200));}
+async function process(q,pair,p){
+ const now=new Date();
+ if(/الساعه كام|الساعة كام|الوقت كام|كام الساعة/.test(q))
+  return reply('الساعة '+now.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'})+' يا صاحبي.',pair);
+ if(/النهارده ايه|النهاردة ايه|تاريخ النهارده|تاريخ النهاردة|اليوم ايه|كام في الشهر/.test(q))
+  return reply('النهاردة '+now.toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+' يا صاحبي.',pair);
+ if(/^(الو|ألو|هلا|اهلا|أهلا|هاي|hi|hello)[\s؟?!\.]*$/i.test(q.trim()))
+  return reply(pick('alo',['أيوه يا صاحبي، سامعك. قولي عايز إيه؟','ألو يا صاحبي، أنا معاك. محتاج إيه؟','هلا يا صاحبي، قولّي أعملك إيه؟']),pair);
+ if(/^شكرا|متشكر|تسلم/.test(q.trim()))
+  return reply(pick('thx',['العفو يا صاحبي، ده واجبي.','حبيبي يا صاحبي، أي وقت.','تسلم إنت يا صاحبي.']),pair);
+ if(/مين انت|إنت مين|انت مين/.test(q))
+  return reply('أنا مساعدك الشخصي يا صاحبي، صاحبك اللي بينفذ لك الشغل من الشات ده: ملفات وصور وصوت وبحث وتدريب وجدولة.',pair);
+ const calc=q.match(/^(?:احسب\s*)?([\d\s+\-*/().%]+)=?\s*$/);
+ if(calc&&/[+\-*/]/.test(calc[1])){try{const v=Function('return ('+calc[1].replace(/%/g,'/100')+')')();
+   if(isFinite(v))return reply('الناتج '+v+' يا صاحبي.',pair);}catch(e){}}
+ if(/اعرض دفتر التعلم|دفتر التعلم/.test(q)){const log=store.get('learnLog',[]),sk=store.get('skills',[]);
+  return reply('دفتر التعلم يا صاحبي:\nمهارات متعلمة: '+sk.length+'\nطلبات اتسجلت للتعلم الصامت: '+log.length+'\nقولي «صدّر بيانات التعلم» وأنزّلها لك ملف، أو «وقف التعلم التلقائي».',pair);}
+ if(/وقف التعلم التلقائي/.test(q)){store.set('learnAuto',false);return reply('وقفت التعلم التلقائي يا صاحبي.',pair);}
+ if(/شغّل التعلم التلقائي|شغل التعلم التلقائي/.test(q)){store.set('learnAuto',true);return reply('شغّلت التعلم التلقائي يا صاحبي، بيتعلم في صمت من غير ما يزعجك.',pair);}
+ if(/صدّر بيانات التعلم|صدر بيانات التعلم/.test(q)){
+  return taskReply('بيجهّز بيانات التعلم',['بيجمع الأمثلة'],async()=>{
+   const lines=store.get('learnLog',[]).map(x=>JSON.stringify(x)).join('\n');
+   return {text:'بيانات التعلم جاهزة يا صاحبي.',node:downloadCard('بيانات-التعلم.jsonl',new Blob([lines],{type:'application/json'}))};},pair);}
+ if(/اعرض نطقي|نطقي المتعلم/.test(q)){const pr=store.get('pronunciation',{count:0});
+  return reply(pr.count?'حفظت '+pr.count+' ريكورد من نطقك يا صاحبي، وآخر واحد '+(pr.last||'').slice(0,10)+'. كل ما تسجل أكتر أتعلم لهجتك أحسن.':'لسه ما سجلتليش ريكورد يا صاحبي. دوس ➕ ← سجّل ريكورد.',pair);}
+ if(/اتدرب على نطقي|اتعلم نطقي/.test(q)){const pr=store.get('pronunciation',{count:0});
+  return reply(pr.count?'تمام يا صاحبي، نطقك محفوظ عندي من '+pr.count+' ريكورد وبطبقه على التعليق الصوتي.':'سجّل ريكورد الأول من ➕ يا صاحبي وضيفه للرسالة، وبعدين قولي اتدرب على نطقي.',pair);}
+ if(/اعرض ذاكرة الفيديو|ذاكرة الفيديو/.test(q)){const v=store.get('videos',[]);
+  return reply(v.length?'الفيديوهات المحفوظة يا صاحبي:\n'+v.map((x,i)=>(i+1)+'. '+(x.title||x.url)).join('\n')+'\nالتفريغ الكامل بيتحفظ أول ما محرك التفريغ يتربط، وبعدها تسألني عن أي تفصيلة من الذاكرة.':'لسه مفيش فيديوهات يا صاحبي، ابعت رابط فيديو وأنا أحفظه.',pair);}
+ if(/مهمة متصفح|موظف المتصفح|ادخل موقع|افتح موقع/.test(q)&&!/اعرض|قائمة/.test(q)){
+  if(/chatgpt|gemini\.google|aistudio|web\.whatsapp/i.test(q))
+   return reply('دي مواقع ما ينفعش أتمتها يا صاحبي، دي معمولة للإنسان يستخدمها بنفسه. أقدر أجهز لك الكلام وتلزقه إنت، أو نشتغل بمستشار رسمي.',pair);
+  const jobs=store.get('browserJobs',[]);const job={goal:q,status:'مستنية موافقتك',at:new Date().toISOString()};
+  jobs.push(job);store.set('browserJobs',jobs);
+  return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\nالخطوات: أفتح الموقع، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».\nملحوظة: التنفيذ الحي محتاج متصفح شغال على جهازك أو خدمة متصفح، هنا بتتجهز وتتتابع.',pair);}
+ if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);const j=jobs[jobs.length-1];
+  if(j){j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);}
+  return reply(j?'وافقت يا صاحبي، المهمة جاهزة للتنفيذ أول ما المتصفح يشتغل.':'مفيش مهمة متصفح مستنية يا صاحبي.',pair);}
+ if(/الغي مهمة المتصفح|إلغاء مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);jobs.pop();store.set('browserJobs',jobs);
+  return reply('لغيت مهمة المتصفح يا صاحبي.',pair);}
+ if(/اعرض مهام المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);
+  return reply(jobs.length?'مهام المتصفح يا صاحبي:\n'+jobs.map((x,i)=>(i+1)+'. '+x.goal+' — '+x.status).join('\n'):'مفيش مهام متصفح يا صاحبي.',pair);}
+ if(/اربط api|اربط مستشار|اربط مخ/i.test(q))
+  return reply('الربط بيتم مرة واحدة يا صاحبي وبعدها بيبقى مش باين:\n• السيرفر السحابي والمستشارين: ➕ ← ☁️ السيرفر السحابي\n• المخ المحلي أو مفتاح Gemini: ➕ ← 🧠 إعدادات المخ المحلي\nالمفاتيح بتتحفظ عندك بس، ما تبعتهاش في الشات.',pair);
+ if(/افصل السحابة|افصل السيرفر/.test(q)){store.set('cloud',{});return reply('فصلت السيرفر السحابي يا صاحبي.',pair);}
+ if(/افصل المخ|افصل المستشار/.test(q)){store.set('brain',{});return reply('فصلت المخ والمستشار يا صاحبي، شغال محلي دلوقتي.',pair);}
+ if(/لخص الملف|لخّص الملف|ملخص الملف/.test(q)){
+  return reply(lastFileText?('ملخص الملف يا صاحبي:\n'+lastFileText.replace(/\s+/g,' ').slice(0,600)+'…'):'ارفع ملف الأول يا صاحبي وأنا ألخصه.',pair);}
+ if(/احفظه دائم|احفظه مؤقت|احفظ الملف/.test(q)){const v=store.get('vault',[]);
+  v.push({name:/مؤقت/.test(q)?'محفوظ-مؤقت':'محفوظ-دائم',size:(lastFileText||'').length,at:new Date().toISOString()});store.set('vault',v);
+  return reply('حفظته في الخزنة يا صاحبي'+(/مؤقت/.test(q)?' مؤقت، وبيتمسح لوحده بعدين.':' دائم.'),pair);}
+ if(/صورة واقعية|ارسم صورة|اعمل صورة|بورتريه واقعي/.test(q)){
+  const cfg=store.get('brain',{});
+  if(cfg.sd){return taskReply('بيرسم الصورة',['بيبعت الوصف لنموذج الصور المحلي'],async()=>{
+   const r=await fetchT(cfg.sd.replace(/\/$/,'')+'/sdapi/v1/txt2img',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({prompt:q,steps:25,width:768,height:768})},120000);
+   const j=await r.json();const bin=atob(j.images[0]);const arr=new Uint8Array(bin.length);
+   for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+   const blob=new Blob([arr],{type:'image/png'});const wrap=document.createElement('div');
+   const prev=document.createElement('img');prev.className='prev';prev.src=URL.createObjectURL(blob);
+   wrap.append(prev,downloadCard('صورة-واقعية.png',blob));
+   return {text:'الصورة جاهزة يا صاحبي من نموذج الصور المحلي بتاعك.',node:wrap};},pair);}
+  return reply('الصورة الواقعية محتاجة نموذج صور يا صاحبي، وده مش شغال من صفحة GitHub لوحدها. عندك حلين: نموذج صور محلي على جهازك (Stable Diffusion) وتربطه من ➕ ← 🧠، أو مستشار صور بمفتاحك. لحد ما يتربط أقدر أعملك تصميم ورسم توضيحي وأعدّل صورك الحقيقية.',pair);}
  const yt=q.match(/https?:\/\/[^\s]*(youtube\.com|youtu\.be)[^\s]*/);
  if(/اتدرب|تدريب|اتعلم/.test(q)){const skills=store.get('skills',[]);
   const title=q.replace(/اتدرب|تدريب|اتعلم/g,'').trim().slice(0,80)||'مهارة جديدة';
@@ -239,8 +346,8 @@ async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
   return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• مستشار عقارات: فرز إعلانات وترتيب واستشارة قانونية من ➕\n• أتصل بمخ محلي Ollama أو سيرفر سحابي فيه مستشارين احتياطي كتير عشان الشغل ما يقفش',pair);
  if(yt){const url=yt[0];const vids=store.get('videos',[]);vids.push({url,at:new Date().toISOString()});store.set('videos',vids);
   return taskReply('بيحلل الفيديو',['بيجيب بيانات الفيديو','بيحفظه في ذاكرة الفيديو'],async()=>{
-   let title='';try{const r=await fetch('https://noembed.com/embed?url='+encodeURIComponent(url));const j=await r.json();title=j.title||'';}catch(e){}
-   return 'حفظت الفيديو يا صاحبي'+(title?': «'+title+'»':'')+'\nالتفريغ الكامل بالنص محتاج محرك تفريغ (Whisper المحلي أو المستشار) — أول ما يتربط هفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة من غير ما نرجع للرابط.';},pair);}
+   let title='';try{const r=await fetchT('https://noembed.com/embed?url='+encodeURIComponent(url),{},8000);const j=await r.json();title=j.title||'';}catch(e){}
+   const vv=store.get('videos',[]);if(vv.length){vv[vv.length-1].title=title;store.set('videos',vv);}return 'حفظت الفيديو يا صاحبي'+(title?': «'+title+'»':'')+'\nالتفريغ الكامل بالنص محتاج محرك تفريغ (Whisper المحلي أو المستشار) — أول ما يتربط هفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة من غير ما نرجع للرابط.';},pair);}
  if(/عقارات|مستشار عقاري|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|تنازل/.test(q)&&!/تعليق صوتي|تعليق صوتى/.test(q))return reReply(q,pair);
  if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q)&&!/ملف|جدول/.test(q))
   return reply('تحليل الشارت يا صاحبي:\n• الاتجاه العام: حدده من القمم والقيعان على الإطار الأكبر\n• الدعم والمقاومة: أقرب مستويات لمسها السعر أكتر من مرة\n• السيناريو الأقرب: استمرار الاتجاه لو كسر المقاومة بثبات، وانعكاس لو فقد الدعم\n• إدارة المخاطرة: ما تخاطرش بأكتر من ١-٢٪ في الصفقة\nارفع صورة الشارت وأنا أقرأ ألوانه واتجاهه من الصورة نفسها.\n⚠️ ده تحليل تعليمي مش نصيحة مالية.',pair);
@@ -263,9 +370,11 @@ async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
  reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q+'\nلو عايز رد أذكى، اربط المخ المحلي من ➕ أو قولي «ابحث عن» وأنا أدور لك.',pair);}
 document.getElementById('send').onclick=()=>{if(inp.value.trim()){handle(inp.value.trim());inp.value='';}};
 inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('send').click();};
-document.getElementById('file').onchange=async e=>{for(const f of e.target.files){
+document.getElementById('file').onchange=e=>{for(const f of e.target.files){
  const pair={q:f.name};pair.userEl=add('📎 '+f.name,'me',pair);
- await taskReply('بيحلل الملف',['بيقرأ الملف','بيفحص المحتوى'],()=>analyzeFile(f),pair);}e.target.value='';};
+ const p=createPending(pair,'بيحلل الملف…');
+ queue=queue.then(async()=>{if(p.cancelled)return;activePending=p;pending=p;
+  await taskReply('بيحلل الملف',['بيقرأ الملف','بيفحص المحتوى'],()=>analyzeFile(f),pair);});}e.target.value='';};
 /* reminders check */
 setInterval(()=>{const rems=store.get('reminders',[]);const due=rems.filter(r=>r.at<=Date.now());
  if(due.length){store.set('reminders',rems.filter(r=>r.at>Date.now()));
@@ -282,7 +391,8 @@ document.getElementById('mBrain').onclick=()=>{menu.style.display='none';const c
  const ollama=prompt('رابط المخ المحلي Ollama (مثال http://localhost:11434) أو سيبه فاضي:',cfg.ollama||'');if(ollama===null)return;
  const model=prompt('اسم النموذج المحلي:',cfg.model||'qwen2.5:3b');if(model===null)return;
  const key=prompt('مفتاح المستشار Gemini (بيتحفظ في متصفحك بس، مش في المشروع) أو سيبه فاضي:',cfg.key||'');if(key===null)return;
- store.set('brain',{ollama:ollama.trim(),model:model.trim(),key:key.trim()});
+ const sd=prompt('رابط نموذج الصور المحلي Stable Diffusion (مثال http://localhost:7860) أو سيبه فاضي:',cfg.sd||'');if(sd===null)return;
+ store.set('brain',{ollama:ollama.trim(),model:model.trim(),key:key.trim(),sd:sd.trim()});
  reply('اتظبط يا صاحبي. المخ المحلي: '+(ollama||'مش مربوط')+'، والمستشار: '+(key?'مربوط':'مش مربوط'));};
 function showRec(state){document.getElementById('mStart').style.display=state==='idle'?'':'none';
  document.getElementById('mStop').style.display=state==='rec'?'':'none';
