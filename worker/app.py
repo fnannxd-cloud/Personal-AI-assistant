@@ -317,6 +317,76 @@ class BrowserReq(BaseModel):
     url: str
     steps: list[dict] = []
     approved: bool = False
+    # هوية الموظف: إيميل حساب العمل بس (مش كلمة سر أبدًا).
+    # كلمة السر لو موجودة بتكون في متغيرات سرية على حساب المستخدم
+    # (EMPLOYEE_PASSWORD) وبتتستخدم لحظيًا في صفحة الدخول من غير حفظ/تسجيل.
+    employee_email: str = ""
+    use_employee_profile: bool = True
+    employee_login: bool = False  # تسجيل دخول الموظف في الموقع ده بموافقة المستخدم
+
+
+# بروفايل متصفح دائم للموظف: الجلسات (كوكيز الدخول) بتتحفظ هنا
+# فالموظف يفضل مسجل دخوله في المواقع بين المهام. على الاستضافة المجانية
+# التخزين مؤقت وبيتمسح مع إعادة التشغيل إلا لو اتوصل تخزين دائم
+# واتظبط EMPLOYEE_PROFILE_DIR عليه.
+PROFILE_DIR = Path(os.environ.get(
+    "EMPLOYEE_PROFILE_DIR", str(TMP / "employee-profile")))
+PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+PROFILE_PERSISTENT = bool(os.environ.get("EMPLOYEE_PROFILE_DIR"))
+
+
+def _employee_login(page, log):
+    """تسجيل دخول الموظف بحساب العمل من متغيرات سرية على حساب المستخدم.
+    بيقف عند CAPTCHA/تحقق بخطوتين، وكلمة السر عمرها ما بتتكتب في اللوج."""
+    email = os.environ.get("EMPLOYEE_EMAIL", "").strip()
+    password = os.environ.get("EMPLOYEE_PASSWORD", "")
+    body = page.inner_text("body")[:6000].lower()
+    if any(k in body for k in ("captcha", "verify you are human",
+                               "i'm not a robot", "أنا لست روبوت")):
+        log.append("وقفت: الموقع طالب تحقق CAPTCHA — دي خطوة الإنسان يا صاحبي")
+        return "paused_captcha"
+    if not email or not password:
+        log.append("حساب الموظف مش مظبوط على جهاز الكلود: حط EMPLOYEE_EMAIL "
+                   "وEMPLOYEE_PASSWORD في المتغيرات السرية على حسابك، "
+                   "أو سجل دخول الموظف بنفسك مرة واحدة")
+        return "paused_login_or_captcha"
+    try:
+        email_box = page.locator(
+            "input[type='email'], input[name*='email' i], "
+            "input[autocomplete='username']").first
+        if email_box.count() and email_box.is_visible():
+            email_box.fill(email, timeout=8000)
+            log.append("كتبت إيميل حساب الموظف في صفحة الدخول")
+            nxt = page.get_by_role(
+                "button", name=re.compile(r"continue|next|التالي|متابعة", re.I))
+            if nxt.count() and nxt.first.is_visible():
+                nxt.first.click(timeout=8000)
+                page.wait_for_timeout(2000)
+        pass_box = page.locator("input[type='password']").first
+        if pass_box.count() and pass_box.is_visible():
+            pass_box.fill(password, timeout=8000)
+            log.append("كتبت كلمة سر الموظف من المتغيرات السرية (مش محفوظة في اللوج)")
+            submit = page.locator(
+                "button[type='submit'], input[type='submit']").first
+            if submit.count() and submit.is_visible():
+                submit.click(timeout=8000)
+            else:
+                page.keyboard.press("Enter")
+            page.wait_for_timeout(4000)
+    except Exception as e:
+        log.append(f"وقفت في تسجيل دخول الموظف: {str(e)[:160]}")
+        return "paused_login_or_captcha"
+    body = page.inner_text("body")[:6000].lower()
+    if any(k in body for k in ("captcha", "verify you are human",
+                               "two-factor", "verification code",
+                               "رمز التحقق", "التحقق بخطوتين")):
+        log.append("وقفت: الموقع طالب تحقق إضافي (رمز/CAPTCHA) — كمله إنت يا صاحبي")
+        return "paused_captcha"
+    if page.locator("input[type='password']").count():
+        log.append("لسه في صفحة الدخول: يمكن البيانات غلط أو الموقع طالب خطوة زيادة")
+        return "paused_login_or_captcha"
+    log.append("الموظف سجل دخوله بحساب العمل، والجلسة اتحفظت في البروفايل الدائم")
+    return "logged_in"
 
 
 SENSITIVE = ("submit", "send", "post", "pay", "delete", "publish")
@@ -335,12 +405,31 @@ def browser_task(req: BrowserReq, x_worker_token: str | None = Header(None),
             raise HTTPException(403, "الخطوة دي حساسة ومحتاجة موافقتك الصريحة الأول يا صاحبي")
     from playwright.sync_api import sync_playwright
     log, status = [], "done"
+    session_status = "unknown"
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        page = browser.new_page()
+        if req.use_employee_profile:
+            # بروفايل دائم: جلسات دخول الموظف بتفضل محفوظة بين المهام
+            context = pw.chromium.launch_persistent_context(
+                str(PROFILE_DIR), headless=True)
+            page = context.pages[0] if context.pages else context.new_page()
+            log.append("فتحت متصفح الموظف بالبروفايل الدائم"
+                       + ("" if PROFILE_PERSISTENT else
+                          " (تخزين مؤقت على الاستضافة المجانية: الجلسة ممكن "
+                          "تتمسح مع إعادة تشغيل الجهاز)"))
+        else:
+            browser = pw.chromium.launch(headless=True)
+            context = browser.new_context()
+            page = context.new_page()
         page.goto(req.url, timeout=60000)
         log.append(f"فتحت {req.url}")
-        for s in req.steps:
+        if req.employee_login:
+            if not req.approved:
+                raise HTTPException(
+                    403, "تسجيل دخول الموظف محتاج موافقتك الصريحة الأول يا صاحبي")
+            session_status = _employee_login(page, log)
+            if session_status != "logged_in":
+                status = session_status
+        for s in (req.steps if status == "done" else []):
             act = s.get("action", "")
             try:
                 if act == "click_text":
@@ -371,9 +460,12 @@ def browser_task(req: BrowserReq, x_worker_token: str | None = Header(None),
         text = page.inner_text("body")[:8000]
         shot = base64.b64encode(page.screenshot()).decode()
         title = page.title()
-        browser.close()
+        context.close()  # قفل البروفايل الدائم بيحفظ جلسات الموظف
     return {"status": status, "title": title, "log": log,
-            "text": text, "screenshot_b64": shot}
+            "text": text, "screenshot_b64": shot,
+            "employee_email": req.employee_email,
+            "session_status": session_status,
+            "profile_persistent": PROFILE_PERSISTENT}
 
 
 # ---------------- تعليق صوتي Piper ----------------
@@ -532,13 +624,16 @@ def gr_video_analyze(token, url, frames=8, language=""):
     return json.dumps(result, ensure_ascii=False)
 
 
-def gr_browser_task(token, url, steps_json="[]", approved=False):
+def gr_browser_task(token, url, steps_json="[]", approved=False,
+                    employee_email="", employee_login=False):
     _gr_check(token)
     import gradio as gr
     try:
         steps = json.loads(steps_json or "[]")
         result = browser_task(
-            BrowserReq(url=url or "", steps=steps, approved=bool(approved)),
+            BrowserReq(url=url or "", steps=steps, approved=bool(approved),
+                       employee_email=employee_email or "",
+                       employee_login=bool(employee_login)),
             x_worker_token=str(token).strip())
     except HTTPException as e:
         raise gr.Error(str(e.detail))
@@ -613,10 +708,12 @@ def build_demo():
             bt_url = gr.Textbox(label="رابط الموقع")
             bt_steps = gr.Textbox(value="[]", label="الخطوات JSON")
             bt_approved = gr.Checkbox(label="موافق على الخطوات الحساسة")
+            bt_email = gr.Textbox(label="إيميل حساب الموظف (اختياري)")
+            bt_login = gr.Checkbox(label="سجل دخول الموظف في الموقع ده")
             bt_out = gr.Textbox(label="النتيجة JSON", lines=10)
             gr.Button("نفّذ").click(
                 gr_browser_task,
-                inputs=[token, bt_url, bt_steps, bt_approved],
+                inputs=[token, bt_url, bt_steps, bt_approved, bt_email, bt_login],
                 outputs=[bt_out], api_name="browser_task")
     return demo
 

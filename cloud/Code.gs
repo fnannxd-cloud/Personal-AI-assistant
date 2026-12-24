@@ -54,6 +54,8 @@ function doPost(e) {
       case 'worker': result = workerCall_(body.path || '/health', body.payload || {}); break;
       case 'saveConnector': result = saveConnector_(body.connector || {}); break;
       case 'listConnectors': result = { connectors: sheetRows_('Connectors') }; break;
+      case 'saveEmployee': result = saveEmployee_(body.employee || {}); break;
+      case 'employeeStatus': result = { employee: sheetRows_('Employee') }; break;
       default: result = { error: 'أكشن مش معروف: ' + action };
     }
     result.ok = result.ok !== false;
@@ -250,6 +252,20 @@ function saveConnector_(c) {
   sheet_('Connectors').appendRow([new Date(), c.name || '', c.url, c.host || '',
     c.status || '', (c.permissions || []).join('، ')]);
   return { text: 'حفظت موصل ' + (c.name || c.url) + ' في السحابة يا صاحبي 🔗' };
+}
+
+/* ---------------- هوية الموظف ----------------
+   حساب عمل مخصص ينشئه المستخدم بنفسه مرة واحدة. بنحفظ الإيميل
+   وحالة جلسات المواقع بس — كلمة السر لأ أبدًا، مكانها متغيرات سرية
+   على حساب المستخدم (جهاز الكلود) أو إدخاله بنفسه في صفحة الدخول. */
+function saveEmployee_(e) {
+  if (!e || !e.email) return { text: 'إيميل حساب الموظف إيه يا صاحبي؟' };
+  var sessions = e.sessions || {};
+  var summary = Object.keys(sessions).map(function (h) {
+    return h + ': ' + (sessions[h].status || '');
+  }).join('، ');
+  sheet_('Employee').appendRow([new Date(), e.email, summary]);
+  return { text: 'حفظت هوية الموظف ' + e.email + ' في السحابة يا صاحبي 🧑‍💼 (الإيميل وحالة الجلسات بس، من غير كلمة سر)' };
 }
 
 /* ---------------- الجدولة ---------------- */

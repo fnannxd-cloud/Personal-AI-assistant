@@ -27,7 +27,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 #attachHint{max-width:820px;margin:0 auto 6px;font-size:14px;color:#0b6e5d;display:none}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mEmployee">🧑‍💼 هوية الموظف</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -360,7 +360,7 @@ function toolArms(){
   {id:'video',name:'🎬 ذراع الفيديو والمونتاج',status:worker?'مربوط بجهاز الكلود':'يحتاج جهاز الكلود',detail:'تفريغ كامل بالتوقيتات، قص وتجميع ونص وترجمة، تحليل رابط فيديو'},
   {id:'audio',name:'🎙️ ذراع الصوت',status:worker?'مربوط بجهاز الكلود':'جاهز بصوت المتصفح',detail:'تعليق صوتي عربي، تسجيل ريكورد، تعلم النطق واللهجة'},
   {id:'search',name:'🔎 ذراع البحث',status:'جاهز',detail:'بحث وأخبار وأسعار وطقس لحظيًا بالمصدر، والوقت والتاريخ من النت'},
-  {id:'sites',name:'🔗 ذراع المواقع',status:sites?('مربوط '+sites+' موقع'):'جاهز للربط',detail:'موصلات مواقع (Canva وغيره): إنت تسجل دخولك بنفسك، وأنا أشتغل بموافقتك وأقف عند الدخول والتحقق'},
+  {id:'sites',name:'🔗 ذراع المواقع',status:sites?('مربوط '+sites+' موقع'):'جاهز للربط',detail:'موظف متصفح بحساب عمل خاص بيه وبروفايل دائم على جهاز الكلود يسجل دخوله في المواقع (Canva وغيره) بموافقتك، ويقف عند CAPTCHA والتحقق، والنشر والدفع بموافقة صريحة'},
   {id:'realestate',name:'🏢 ذراع العقارات',status:store.get('reData','')?'مربوط بداتا إعلانات':'جاهز',detail:'فرز وترتيب إعلانات، كتابة إعلان، استشارة قانونية عامة'},
   {id:'schedule',name:'⏰ ذراع الجدولة',status:cloud?'مربوط بالسيرفر السحابي':'يحتاج السيرفر السحابي',detail:'شغل مجدول يتنفذ في معاده حتى والجهاز مقفول'},
   {id:'advisor',name:'🧠 المستشار',status:advisor?'مربوط':'مش مربوط',detail:'Gemini وغيره: فهم وتخطيط وكتابة وتحليل، وأي حاجة أقف فيها يرجع له ويعلمني'}];}
@@ -435,6 +435,74 @@ function markConnectorDone(q,pair){
  let rec=list.find(c=>n.includes(normQ(c.name)))||list[list.length-1];
  rec=saveConnector(Object.assign({},rec,{status:'مربوط',connectedAt:new Date().toISOString()}));
  return reply('تمام يا صاحبي، '+rec.name+' بقى مربوط عندي 🔗\nدلوقتي قولي عايز أعمل إيه عليه، وأنا أجهز مهمة متصفح بخطواتها وأستنى موافقتك قبل التنفيذ، وأقف لو الموقع طلب دخول أو تحقق.',pair);}
+
+/* هوية الموظف: حساب Gmail عمل مخصص ينشئه المستخدم بنفسه مرة واحدة
+   (إنشاء حسابات آليًا ممنوع وبيقع في تحقق). الموظف يسجل دخوله بيه في
+   المواقع من متصفح جهاز الكلود ببروفايل دائم يحفظ الجلسات.
+   كلمة السر لا تُحفظ في الشات ولا الكود: مكانها متغيرات سرية على حساب
+   المستخدم (EMPLOYEE_EMAIL/EMPLOYEE_PASSWORD على جهاز الكلود) أو
+   إدخاله بنفسه في صفحة الدخول. وقوف عند CAPTCHA/تحقق، وموافقة قبل
+   نشر/دفع/إرسال، وحظر مواقع AI/واتساب الشخصي. */
+function employeeIdentity(){return store.get('employee',null);}
+function saveEmployeeIdentity(email){
+ const cur=employeeIdentity()||{sessions:{}};
+ const rec=Object.assign({},cur,{email:email.trim(),
+  createdAt:cur.createdAt||new Date().toISOString()});
+ store.set('employee',rec);
+ if(store.get('cloud',{}).url)
+  cloudCall('saveEmployee',{employee:{email:rec.email,sessions:rec.sessions||{}}})
+   .then(r=>{if(!r)cloudCall('remember',{text:'هوية الموظف: '+rec.email+' (إيميل بس، من غير كلمة سر)'});});
+ return rec;}
+function setEmployeeSession(host,site,status){
+ const rec=employeeIdentity();if(!rec)return;
+ rec.sessions=rec.sessions||{};
+ rec.sessions[host]={site:site,status:status,at:new Date().toISOString()};
+ store.set('employee',rec);
+ if(store.get('cloud',{}).url)
+  cloudCall('saveEmployee',{employee:{email:rec.email,sessions:rec.sessions}});
+ const conn=connectorList().find(c=>c.host===host);
+ if(conn)saveConnector(Object.assign({},conn,
+  {status:status==='مسجل دخوله'?'مربوط (جلسة الموظف)':status}));}
+function employeeSetupReply(pair){
+ const rec=employeeIdentity();
+ if(rec)return reply('🧑‍💼 هوية الموظف جاهزة يا صاحبي: '+rec.email+
+  '\nالموظف بيسجل دخوله بيها في المواقع من متصفح جهاز الكلود، والجلسات بتتحفظ في بروفايله الدائم.'+
+  '\nقولي «سجل دخول الموظف فى كانفا» أو «حالة جلسات الموظف».'+
+  '\nكلمة السر مش محفوظة عندي: مكانها متغيرات سرية على حسابك في جهاز الكلود (EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD) أو تدخلها بنفسك في صفحة الدخول.',pair);
+ return reply('🧑‍💼 نجهز هوية الموظف يا صاحبي:\n'+
+  '١) اعمل حساب Gmail جديد مخصص للموظف بنفسك مرة واحدة من https://accounts.google.com/signup (إنشاء الحساب لازم إنت تعمله بنفسك، الآلي ممنوع وبيقع في تحقق).\n'+
+  '٢) ارجع قولي إيميله بس، أو دوس ➕ ← 🧑‍💼 هوية الموظف وحطه هناك. ما تبعتش كلمة السر في الشات أبدًا.\n'+
+  '٣) حط الإيميل وكلمة السر في المتغيرات السرية على جهاز الكلود (EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD) عشان الموظف يسجل دخوله من عنده، أو سجل دخوله بنفسك مرة واحدة.\n'+
+  'بعدها قولي «سجل دخول الموظف فى كانفا» وأنا أنفذ بموافقتك، وأقف عند أي CAPTCHA أو تحقق، والنشر والدفع والإرسال بموافقة صريحة.',pair);}
+function employeeSessionsReply(pair){
+ const rec=employeeIdentity();
+ if(!rec)return employeeSetupReply(pair);
+ const s=rec.sessions||{},hosts=Object.keys(s);
+ return reply('🧑‍💼 جلسات الموظف ('+rec.email+') يا صاحبي:\n'+
+  (hosts.length?hosts.map(h=>'• '+(s[h].site||h)+' — '+s[h].status+' ('+(s[h].at||'').slice(0,10)+')').join('\n')
+   :'لسه ما سجلش دخوله في أي موقع. قولي «سجل دخول الموظف فى كانفا».')+
+  '\nالجلسات محفوظة في بروفايل متصفحه الدائم على جهاز الكلود، وكلمة السر مش عندي.',pair);}
+function employeeLoginSite(q,pair){
+ const n=normQ(q);
+ if(!/(سجل|دخل|ادخل).*(الموظف|بحساب الموظف)|الموظف.*(يسجل|يدخل|يسجل دخول)/.test(n))return null;
+ const urlM=q.match(/https?:\/\/[^\s]+/);
+ const preset=SITE_PRESETS.find(p=>p.aliases.some(a=>n.includes(normQ(a))));
+ const url=urlM?urlM[0].replace(/[،.]+$/,''):(preset?preset.url:'');
+ if(!url)return reply('أسجل دخول الموظف في أنهي موقع يا صاحبي؟ قولي اسمه زي كانفا أو ابعت رابطه.',pair);
+ if(isBlockedSite(url))
+  return reply('الموقع ده ما ينفعش الموظف يدخله ولا يتم أتمتته يا صاحبي (ذكاء اصطناعي وواتساب الشخصي معمولين للإنسان).',pair);
+ const rec=employeeIdentity();
+ if(!rec)return employeeSetupReply(pair);
+ const name=preset?preset.name:siteHost(url),host=siteHost(url);
+ const jobs=store.get('browserJobs',[]);
+ jobs.push({goal:'تسجيل دخول الموظف في '+name+' '+url,status:'مستنية موافقتك',
+  at:new Date().toISOString(),site:name,profile:'employee',
+  employeeEmail:rec.email,employeeLogin:true});
+ store.set('browserJobs',jobs);
+ setEmployeeSession(host,name,'مستني موافقتك على تسجيل الدخول');
+ if(!workerCfg())
+  return reply('جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' يا صاحبي، بس جهاز الكلود مش مربوط فمش هيقدر يفتح متصفحه. اربطه من ➕ ← 🖥️ جهاز الكلود، وحط EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD في متغيراته السرية، وبعدين قولي «وافق على مهمة المتصفح».',pair);
+ return reply('جهزت تسجيل دخول الموظف ('+rec.email+') في '+name+' على متصفح جهاز الكلود يا صاحبي 🧑‍💼\nقولي «وافق على مهمة المتصفح» وأنفذ: يفتح الموقع ببروفايله الدائم ويسجل دخوله بحساب العمل، ويقف لو ظهر CAPTCHA أو تحقق. كلمة السر من متغيراتك السرية، مش من الشات.',pair);}
 
 /* المستشار أولًا: خطة تنفيذ من المستشار + تعلم، بدل رد عام أو قالب */
 async function advisorPlan(q,context){
@@ -641,16 +709,22 @@ async function designReply(q,pair){
   const conn=canvaConnector();
   const steps=['أفتح Canva على جهاز الكلود','أختار قالب بوستر مناسب','أحط العنوان «'+headline+'» والنص والألوان','أصدّر PNG وأرجّعه هنا'];
   const jobs=store.get('browserJobs',[]);
+  const emp=employeeIdentity();
   jobs.push({goal:'تصميم على Canva: '+q+' https://www.canva.com/',status:conn?'جاهزة بموافقتك':'مستنية ربط Canva وموافقتك',
-   at:new Date().toISOString(),site:'Canva',steps});
+   at:new Date().toISOString(),site:'Canva',steps,profile:'employee',
+   employeeEmail:emp?emp.email:'',employeeLogin:!!emp});
   store.set('browserJobs',jobs);
   let canvaNote='خطوات Canva جاهزة عندي: '+steps.join(' ← ')+
    '. قولي «وافق على مهمة المتصفح» وأنفذها على جهاز الكلود، وهقف عند تسجيل الدخول أو التحقق عشانك تكمل بنفسك، والنشر أو الدفع بموافقتك الصريحة.';
   if(workerCfg()){
    try{const res=(await workerTool('browser_task',
-     ['https://www.canva.com/',JSON.stringify([{action:'wait',ms:1500}]),true],180000)).json;
-    canvaNote='فتحت Canva على جهاز الكلود يا صاحبي ('+res.status+'):\n'+(res.log||[]).join('\n')+
-     '\nجلسة دخولك في متصفحك لا تنتقل لجهاز الكلود، فلو طلب دخول دي خطوتك إنت، والتصميم اللي فوق جاهز ومش واقف عليها.';}
+     ['https://www.canva.com/',JSON.stringify([{action:'wait',ms:1500}]),true,
+      emp?emp.email:'',!!emp],180000)).json;
+    if(emp)setEmployeeSession('canva.com','Canva',
+     res.session_status==='logged_in'?'مسجل دخوله':'وقف عند الدخول أو التحقق');
+    canvaNote='فتحت Canva على متصفح الموظف في جهاز الكلود يا صاحبي ('+res.status+'):\n'+(res.log||[]).join('\n')+
+     (emp?'\nالموظف بيستخدم حساب عمله '+emp.email+' وبروفايله الدائم، فجلسته بتفضل محفوظة.'
+         :'\nلسه ما جهزناش هوية الموظف: قولي «اعمل حساب الموظف» وأقولك الخطوات، والتصميم اللي فوق جاهز ومش واقف عليها.');}
    catch(e){canvaNote+='\n(جهاز الكلود ما ردش دلوقتي، فالتصميم جاهز بأدواتي والخطوات محفوظة.)';}}
   return {text:'البوستر جاهز يا صاحبي 🎨 «'+headline+'» — نزّله من البطاقة.\n'+canvaNote,node:wrap};},pair);}
 
@@ -1164,7 +1238,8 @@ async function workerTool(name,args,ms){
     const body=name==='voiceover'?{text:args[0],speed:args[1]}:
      name==='video_analyze'?{url:args[0],frames:args[1],language:args[2]||''}:
      name==='browser_task'?{url:args[0],steps:JSON.parse(args[1]||'[]'),
-                            approved:!!args[2]}:{};
+                            approved:!!args[2],employee_email:args[3]||'',
+                            employee_login:!!args[4]}:{};
     opts.headers['Content-Type']='application/json';
     opts.body=JSON.stringify(body);}
    else{const fd=new FormData();
@@ -1554,6 +1629,9 @@ async function process(q,pair,p){
  if(/منهج التدريب|مهارات التدريب|خطة التدريب|خطة تدريب|قائمة مهارات|قايمة مهارات/.test(normQ(q)))return reply(curriculumText(),pair);
  if(/درب نفسك|درّب نفسك|اتدرب من المستشار|علم نفسك من المستشار/.test(normQ(q)))return trainSelf(q,pair);
  if(classifyIntent(q).intent==='design'&&classifyIntent(q).score>=4&&!/اربط|ربط/.test(normQ(q)))return designReply(q,pair);
+ if(/اعمل حساب الموظف|حساب الموظف|هوية الموظف|جهز الموظف|انشئ حساب.*موظف|أنشئ حساب.*موظف/.test(normQ(q)))return employeeSetupReply(pair);
+ if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
+ {const el=employeeLoginSite(q,pair);if(el)return el;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
  if(/^(تم الربط|خلصت الربط|دخلت خلاص|سجلت دخول|تم تسجيل الدخول)/.test(normQ(q))){const d=markConnectorDone(q,pair);if(d)return d;}
  {const conn=connectSite(q,pair);if(conn)return conn;}
@@ -1595,7 +1673,9 @@ async function process(q,pair,p){
   const jobs=store.get('browserJobs',[]);
   const connHit=connectorList().find(c=>normQ(q).includes(normQ(c.name)));
   const goal=connHit&&!/https?:\/\//.test(q)?q+' '+connHit.url:q;
-  const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:connHit?connHit.name:''};
+  const emp=employeeIdentity();
+  const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:connHit?connHit.name:'',
+   profile:'employee',employeeEmail:emp?emp.email:'',employeeLogin:false};
   jobs.push(job);store.set('browserJobs',jobs);
   return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\nالخطوات: أفتح الموقع، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».\nملحوظة: التنفيذ الحي محتاج متصفح شغال على جهازك أو خدمة متصفح، هنا بتتجهز وتتتابع.',pair);}
  if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);const j=jobs[jobs.length-1];
@@ -1603,8 +1683,12 @@ async function process(q,pair,p){
   j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);
   const url=(j.goal.match(/https?:\/\/[^\s]+/)||[])[0];
   if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['بيفتح الموقع','بينفذ الخطوات المعتمدة','بيصور النتيجة'],async()=>{
-   const steps=JSON.stringify([{action:'scroll',amount:800}]);
-   const res=(await workerTool('browser_task',[url,steps,true],180000)).json;
+   const steps=JSON.stringify(j.employeeLogin?[]:[{action:'scroll',amount:800}]);
+   const res=(await workerTool('browser_task',
+    [url,steps,true,j.employeeEmail||'',!!j.employeeLogin],180000)).json;
+   if(j.employeeLogin)setEmployeeSession(siteHost(url),j.site||siteHost(url),
+    res.session_status==='logged_in'?'مسجل دخوله':'وقف عند الدخول أو التحقق');
+   j.status=res.status;store.set('browserJobs',jobs);
    const wrap=document.createElement('div');
    if(res.screenshot_b64){const img=document.createElement('img');img.className='prev';
     img.src='data:image/png;base64,'+res.screenshot_b64;wrap.appendChild(img);}
@@ -1814,6 +1898,14 @@ document.getElementById('mRE').onclick=()=>{menu.style.display='none';
  cloudCall('remember',{text:'داتا إعلانات عقارية محدثة ('+Math.round(cleaned.length/1024)+' كيلوبايت)'});
  reply('حفظت الداتا يا صاحبي بعد تنضيف شوائب الواتساب. بقى عندك ~'+reListings().length+' إعلان. اسألني: «عايز شقة تمليك في مدينتي بـ ٥ مليون» مثلًا.');};
 document.getElementById('mSites').onclick=()=>{menu.style.display='none';connectorsReply(null);};
+document.getElementById('mEmployee').onclick=()=>{menu.style.display='none';
+ const cur=employeeIdentity();
+ const email=prompt('🧑‍💼 هوية الموظف يا صاحبي\nحط إيميل حساب Gmail العمل المخصص للموظف بس (من غير كلمة سر أبدًا):',cur?cur.email:'');
+ if(email===null)return;
+ if(!email.trim()){employeeSetupReply(null);return;}
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())){reply('الإيميل ده شكله مش مظبوط يا صاحبي، راجعه وحطه تاني من ➕ ← 🧑‍💼 هوية الموظف.');return;}
+ const rec=saveEmployeeIdentity(email);
+ reply('تمام يا صاحبي، هوية الموظف بقت '+rec.email+' 🧑‍💼\nحط نفس الإيميل وكلمة السر في المتغيرات السرية على جهاز الكلود (EMPLOYEE_EMAIL وEMPLOYEE_PASSWORD) عشان الموظف يسجل دخوله من عنده، وبعدين قولي «سجل دخول الموظف فى كانفا». كلمة السر ما بتتحفظش في الشات ولا الكود.');};
 document.getElementById('mRec').onclick=()=>{menu.style.display='none';modal.style.display='block';document.getElementById('prev').innerHTML='';showRec('idle');};
 document.getElementById('mClose').onclick=()=>{modal.style.display='none';if(recStream)recStream.getTracks().forEach(t=>t.stop());};
 async function startRec(){try{recStream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(recStream);
