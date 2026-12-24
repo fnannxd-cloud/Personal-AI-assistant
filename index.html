@@ -229,7 +229,7 @@ const CAPABILITY_INFO={
 function capabilityQuestion(q){
  const n=normQ(q);
  if(!n||/^(لو|اذا|لو سمحت اعمل)/.test(n))return null;
- if(/تعرف تعمل ايه|بتعرف تعمل ايه|تقدر تعمل ايه|بتعمل ايه|قدراتك/.test(n))return null; /* سؤال عام، له رده */
+ if(isSelfKnowledge(q))return null; /* سؤال عام عن قدراته، له رد المعرفة الذاتية */
  const ask=/(^| )(هو انت |انت |انتي |هل )?(بتعرف|تعرف|بتقدر|تقدر|تستطيع|تعرفش|تقدرش|ينفع|فيك|عندك امكانيه|عندك قدره)( |$)/.test(n);
  if(!ask)return null;
  let intent=null;
@@ -343,6 +343,66 @@ async function replyLearned(entry,q,pair){
   if(done)return done;}
  if(entry.answer)return reply(entry.answer,pair);
  return null;}
+
+/* ---------- معرفة ذاتية: «بتعرف تعمل اي انت؟» ----------
+   رد منظم بيعرف فيه إمكانياته هو، والمستشار بيضيف إيه، واتعلم إيه
+   لحد دلوقتي فعليًا من دفتره، وحدوده بصراحة. إعادة التفكير بتغيّر
+   الصياغة بس، والحقائق والأرقام زي ما هي. */
+function isSelfKnowledge(q){
+ const n=normQ(q);if(!n)return false;
+ if(/^(مساعده|ساعدني|help)$/.test(n))return true;
+ if(/(امكانياتك|امكاناتك|قدراتك|مهاراتك|شغلتك ايه|شغلتك اي|وظيفتك ايه|وظيفتك اي)/.test(n))return true;
+ if(/(ايه|اي|ايش|شنو|شو) (اللي )?(بتعرف|تعرف|بتقدر|تقدر) (تعمل|تعمله|تعملو|تسوي|تسويه)/.test(n))return true;
+ if(/(بتعرف|تعرف|بتقدر|تقدر|بتعمل|تعمل|بتسوي|تسوي) (ايه|اي|ايش|شنو|شو)( انت| انتي| يا صاحبي)?$/.test(n))return true;
+ if(/(تقدر|تعرف) علي (ايه|اي)$/.test(n))return true;
+ return false;}
+function selfKnowledgeAnswers(){
+ const learned=learnedList(),skills=store.get('skills',[]),log=store.get('learnLog',[]);
+ const pron=store.get('pronunciation',{count:0});
+ const cloud=!!store.get('cloud',{}).url,worker=!!workerCfg(),advisor=advisorConnected();
+ const ex=learned.slice(-3).map(x=>'«'+x.q+'»'+((x.canonical||x.meaning)?' = '+(x.canonical||x.meaning):''));
+ const sk=skills.slice(-3).map(x=>'«'+(x.title||String(x.body||'').slice(0,40))+'»');
+ const learnedLine=(learned.length||skills.length)
+  ?'اتعلمت لحد دلوقتي '+learned.length+' سؤال/معنى محفوظ'+(ex.length?'، آخرهم: '+ex.join('، '):'')+
+   '، و'+skills.length+' مهارة من التدريب'+(sk.length?'، آخرهم: '+sk.join('، '):'')+
+   (pron.count?'، و'+pron.count+' ريكورد من نطقك ولهجتك':'')+
+   '. وكل طلب بيعدي عليّا بيتسجل للتعلم ('+log.length+' لحد دلوقتي)، فاللي فهمته من المستشار مرة بعمله لوحدي بعد كده أسرع.'
+  :'لسه دفتر تعلمي فاضي يا صاحبي: أول كلمة ما أفهمهاش بسأل المستشار عن معناها الأكيد وأحفظها، وأول ما تدربني بـ«اتدرب» بحفظها مهارة، وبعدها أعملها لوحدي من غير ما أسأل تاني.';
+ const status='حاليًا: السيرفر السحابي '+(cloud?'مربوط ☁️':'مش مربوط')+'، جهاز الكلود '+(worker?'مربوط 🖥️':'مش مربوط')+
+  '، المستشار '+(advisor?'مربوط':'مش مربوط')+'.';
+ const mine=[
+  'أفهم كلامك بأي لهجة حتى لو الكلمة ناقصة أو مكتوبة غلط، وأنفذ من شات واحد وكل حاجة في الخلفية',
+  'أعمل ملفات ورد وإكسيل وبوربوينت وPDF وجداول مؤطرة، ببطاقة تنزيل على طول، ولو حددت النص بالحرف أنفذه زي ما هو من غير زيادات',
+  'أعلّي جودة الصور وأغير خلفيتها وأقص وأكتب عليها'+(worker?' على جهاز الكلود بقص حواف دقيق':' (والقص الدقيق على جهاز الكلود لو ربطته)'),
+  'تعليق صوتي عربي، وتفريغ صوت وفيديو بالتوقيتات، ومونتاج قص وتجميع ونص وترجمة',
+  'أبحث في النت وأجيب أخبار وأسعار وطقس لحظيًا بمصدرها، والوقت والتاريخ من النت مش من جهازك',
+  'ذاكرة ومهام وتذكيرات وجدولة شغل يتنفذ في معاده حتى وجهازك مقفول',
+  'أتدرب منك من فيديو أو صورة أو نص أو ريكورد بـ«اتدرب»، وأحفظ التفريغ الكامل لأي فيديو وأجاوبك عن تفاصيله',
+  'مستشار عقارات: فرز إعلانات وترتيبها وكتابة إعلان واستشارة قانونية عامة، وتحليل شارتات',
+  'مهام موظف متصفح على المواقع بخطوات معتمدة منك، وأحلل ملفات من كل نوع حتى EXE من غير ما أشغّله'];
+ const advisorAdds=[
+  'المستشار (Gemini وغيره) عنده التفكير العميق والفهم والكتابة والتحليل للطلبات الجديدة والصعبة، وأنا أرجعلك رده بصوتي وبأسلوبي الموحد',
+  'يفهّمني الكلام اللي ما فهمتوش أول مرة، وأنا أحفظ معناه وأعمله لوحدي بعد كده',
+  'مستشارين احتياطي كتير على السيرفر السحابي، لو واحد تعب أو خلصت حصته التاني يكمل عشان الشغل ما يقفش'];
+ const limits=[
+  'الصورة الواقعية من الصفر محتاجة نموذج صور مربوط، من غيره أعدّل صورك الحقيقية وأعمل تصميم توضيحي',
+  'موظف المتصفح بيقف عند تسجيل الدخول والتحقق عشانك تكمل، والإرسال والنشر والدفع والمسح بموافقتك الأول',
+  'المجاني له حدود: حصص المستشارين وجهاز الكلود ممكن ينام، فالشغل التقيل الطويل بياخد وقته وبنكمل بالاحتياطي',
+  'تحليل الشارت تعليمي مش نصيحة مالية، والاستشارة القانونية عامة مش بديل محامي'];
+ const bullets=a=>a.map(x=>'• '+x).join('\n');
+ return [
+  'أعرف أعمل كتير يا صاحبي، وأقولك الحقيقة مرتبة:\n\n🙋 أنا بنفسي:\n'+bullets(mine)+
+  '\n\n🧠 المستشار (Gemini وغيره) بيضيف:\n'+bullets(advisorAdds)+
+  '\n\n📚 اللي اتعلمته لحد دلوقتي:\n'+learnedLine+
+  '\n\n⚠️ حدودي بصراحة:\n'+bullets(limits)+'\n\n'+status+'\nقولي طلبك على طول وأنا أنفذه.',
+  'بص يا صاحبي، دي إمكانياتي على حقيقتها:\n\nأولًا شغلي أنا:\n'+bullets(mine)+
+  '\n\nثانيًا المستشار بيكمّلني في:\n'+bullets(advisorAdds)+
+  '\n\nثالثًا تعلمي لحد دلوقتي: '+learnedLine+
+  '\n\nورابعًا حدودي اللي ما أقدرش أعدّيها:\n'+bullets(limits)+'\n\n'+status+' جرّب تطلب أي حاجة من دول.',
+  'سؤال حلو يا صاحبي، ودي خريطتي كاملة:\n\n• اللي بعمله بنفسي: '+mine.join('؛ ')+'.\n'+
+  '• اللي المستشار بيضيفه: '+advisorAdds.join('؛ ')+'.\n'+
+  '• اللي اتعلمته فعلًا: '+learnedLine+'\n'+
+  '• حدودي بصراحة: '+limits.join('؛ ')+'.\n'+status];}
 
 function isBgOp(q){const c=classifyIntent(q);return c.intent==='bg'&&c.score>=4;}
 function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
@@ -799,6 +859,7 @@ function makeInlinePending(d,pair,label){
   if(pending===p)pending=null;if(activePending===p)activePending=null;return d;};
  pending=p;activePending=p;p.render();return p;}
 async function alternativeReply(q,pair,p){
+ if(isSelfKnowledge(q))return pickDifferent(selfKnowledgeAnswers(),pair);
  const capQ=capabilityQuestion(q);
  if(capQ)return pickDifferent(capQ.answers,pair);
  /* إعادة التفكير تستعمل المعنى المتعلم وما تضيّعوش (ازوك = ازيك على طول) */
@@ -877,10 +938,7 @@ async function alternativeReply(q,pair,p){
   const prompt='صاحبك قال: «'+q+'»\nوإنت رديت عليه قبل كده بـ: «'+(pair.prevText||'')+'»\nاكتب رد جديد مختلف تمامًا في الأسلوب والتفسير، على قد كلامه، من غير ما تذكر إنك بترد من جديد. الرد الجديد بس.';
   const t=await advisorText(prompt);
   if(t&&tidyReply(t,q)!==pair.prevText)return tidyReply(t,q);}
- if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه|قدراتك|مساعدة/.test(q))return pickDifferent([
-  'أقدر يا صاحبي أعمل ملفات ورد وإكسيل وبوربوينت، أعدّل صور وأغير خلفيتها، أسجل تعليق صوتي، أبحث، أجدول شغل، وأتعلم منك بـ«اتدرب».',
-  'شغلتي يا صاحبي أنفذ من الشات: ملفات بتنزيل مباشر، صور وصوت وفيديو، بحث وجدولة ومهام وذاكرة، وكل ده في الخلفية.',
-  'قولي الطلب بس يا صاحبي: ملف، صورة، تعليق صوتي، تفريغ فيديو، بحث، أو مهمة مجدولة، وأنا أخلصه وأرجعه لك هنا.'],pair);
+ if(isSelfKnowledge(q))return pickDifferent(selfKnowledgeAnswers(),pair);
  if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q))return pickDifferent([
   'بص يا صاحبي: حدد الاتجاه من الإطار الأكبر، وارسم أقرب دعم ومقاومة، وما تدخلش غير بتأكيد كسر أو ارتداد، ومخاطرتك ١-٢٪ بالكتير.\n⚠️ تحليل تعليمي مش نصيحة مالية.',
   'القراءة الأبسط يا صاحبي: قمم وقيعان صاعدة يعني اتجاه صاعد والعكس، والسعر عند المقاومة يا يكسر بثبات يا يرتد، فاستنى التأكيد قبل أي قرار.\n⚠️ تحليل تعليمي مش نصيحة مالية.'],pair);
@@ -974,6 +1032,7 @@ async function advisorClassify(q){
  }catch(e){}
  return null;}
 async function process(q,pair,p){
+ if(isSelfKnowledge(q))return reply(pick('self',selfKnowledgeAnswers()),pair);
  const capQ=capabilityQuestion(q);
  if(capQ)return reply(pick('cap',capQ.answers),pair);
  if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
@@ -1075,8 +1134,7 @@ async function process(q,pair,p){
   return reply('أنا شغال من GitHub يا صاحبي.\nالذاكرة: '+store.get('memory',[]).length+' حاجة\nالمهام: '+store.get('tasks',[]).length+'\nالمهارات المتعلمة: '+store.get('skills',[]).length+'\nالخزنة: '+store.get('vault',[]).length+' ملف\nالمخ المحلي: '+(cfg.ollama?'متظبط على '+cfg.ollama:'مش مربوط')+'\nمفتاح المستشار: '+(cfg.key?'محفوظ في متصفحك بس':'مش مربوط')+'\nالسيرفر السحابي: '+(store.get('cloud',{}).url?'مربوط ☁️ بيشتغل وجهازك مقفول':'مش مربوط — من ➕ ← ☁️ السيرفر السحابي')+'\nجهاز الكلود: '+(workerCfg()?'مربوط 🖥️ الأدوات التقيلة شغالة بره جهازك':'مش مربوط — من ➕ ← 🖥️ جهاز الكلود'),pair);}
  if(/اعرض الخزنة|الخزنة/.test(q)){const v=store.get('vault',[]);
   return reply(v.length?'ملفات الخزنة يا صاحبي:\n'+v.map(x=>'• '+x.name+' ('+Math.round(x.size/1024)+' كيلوبايت)').join('\n'):'الخزنة فاضية يا صاحبي، اعمل ملف وهتلاقيه هنا.',pair);}
- if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه|قدراتك|مساعدة/.test(q))
-  return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• مستشار عقارات: فرز إعلانات وترتيب واستشارة قانونية من ➕\n• أتصل بمخ محلي Ollama أو سيرفر سحابي فيه مستشارين احتياطي كتير عشان الشغل ما يقفش\n• جهاز كلود للأدوات التقيلة: قص خلفية ISNet، تفريغ فيديو، مونتاج، موظف متصفح — من ➕ ← 🖥️',pair);
+ if(isSelfKnowledge(q))return reply(pick('self',selfKnowledgeAnswers()),pair);
  if(yt){const url=yt[0];const vids=store.get('videos',[]);vids.push({url,at:new Date().toISOString()});store.set('videos',vids);
   return taskReply('بيحلل الفيديو',['بيجيب بيانات الفيديو','بيحفظه في ذاكرة الفيديو'],async()=>{
    let title='';try{const r=await fetchT('https://noembed.com/embed?url='+encodeURIComponent(url),{},8000);const j=await r.json();title=j.title||'';}catch(e){}
