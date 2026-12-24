@@ -30,6 +30,15 @@ MAX_BYTES = int(os.environ.get("WORKER_MAX_MB", "200")) * 1024 * 1024
 TMP = Path(tempfile.gettempdir()) / "cloud-device"
 TMP.mkdir(parents=True, exist_ok=True)
 
+# متصفح Playwright على Hugging Face Gradio: الكاش الافتراضي
+# (~/.cache/ms-playwright) ممكن يكون مش قابل للكتابة أو فاضي أصلًا
+# لأن `playwright install` ما بيشتغلش وقت تركيب requirements.
+# فبنوجّهه لمجلد مؤقت قابل للكتابة دايمًا، وبننزّل Chromium أول مرة.
+if not os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+    _pw_dir = TMP / "playwright-browsers"
+    _pw_dir.mkdir(parents=True, exist_ok=True)
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(_pw_dir)
+
 app = FastAPI(title="مساعدي الشخصي — جهاز الكلود")
 app.add_middleware(
     CORSMiddleware,
@@ -391,6 +400,66 @@ def _employee_login(page, log):
 
 SENSITIVE = ("submit", "send", "post", "pay", "delete", "publish")
 
+_CHROMIUM_READY = False
+
+
+def _chromium_executable():
+    """مسار Chromium اللي Playwright متوقعه، أو None لو مش معروف."""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            return pw.chromium.executable_path
+    except Exception:
+        return None
+
+
+def ensure_chromium(log=None):
+    """ينزّل Chromium لو مش موجود (أول تشغيل على Gradio المجاني).
+
+    تركيب requirements بيجيب مكتبة Playwright بس، مش المتصفح نفسه،
+    فمن غير الخطوة دي بيطلع: Executable doesn't exist at
+    .../ms-playwright/chromium_headless_shell-*/chrome-headless-shell.
+    مكتبات النظام اللي Chromium محتاجها موجودة في packages.txt.
+    """
+    global _CHROMIUM_READY
+    if _CHROMIUM_READY:
+        return True
+    exe = _chromium_executable()
+    if exe and Path(exe).exists():
+        _CHROMIUM_READY = True
+        return True
+    if log is not None:
+        log.append("متصفح الموظف مش متركب لسه على جهاز الكلود، "
+                   "بنزّله دلوقتي (أول مرة بس وبياخد دقيقة)...")
+    # --with-deps بيحتاج apt/sudo وغالبًا بيفشل على Hugging Face،
+    # فبنجربه الأول وبعدين نرجع للتركيب العادي (المكتبات من packages.txt).
+    for cmd in ([sys.executable, "-m", "playwright", "install",
+                 "--with-deps", "chromium"],
+                [sys.executable, "-m", "playwright", "install", "chromium"]):
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True,
+                               timeout=900)
+        except Exception:
+            continue
+        exe = _chromium_executable()
+        if p.returncode == 0 and exe and Path(exe).exists():
+            _CHROMIUM_READY = True
+            if log is not None:
+                log.append("متصفح الموظف اتركب وبقى جاهز")
+            return True
+    raise HTTPException(
+        503, "متصفح الموظف ما اتركبش على جهاز الكلود المجاني يا صاحبي — "
+             "استنى دقيقة وجرّب تاني، ولو فضل كده ارفع app.py و"
+             "packages.txt الجداد على جهاز الكلود واعمل إعادة تشغيل")
+
+
+def _warm_chromium():
+    """تركيب المتصفح في الخلفية عند الإقلاع عشان أول مهمة ما تستناش."""
+    try:
+        ensure_chromium()
+    except Exception:
+        pass  # أول مهمة متصفح هتحاول تاني وترجع رسالة عربية واضحة
+
 
 @app.post("/browser-task")
 def browser_task(req: BrowserReq, x_worker_token: str | None = Header(None),
@@ -406,6 +475,22 @@ def browser_task(req: BrowserReq, x_worker_token: str | None = Header(None),
     from playwright.sync_api import sync_playwright
     log, status = [], "done"
     session_status = "unknown"
+    ensure_chromium(log)  # بينزّل Chromium أول مرة لو مش موجود
+    try:
+        return _browser_task_run(req, log, status, session_status,
+                                 sync_playwright)
+    except HTTPException:
+        raise
+    except Exception as e:
+        if "Executable doesn't exist" in str(e) or "ms-playwright" in str(e):
+            raise HTTPException(
+                503, "متصفح الموظف لسه بيتركب على جهاز الكلود يا صاحبي — "
+                     "استنى دقيقة وجرّب تاني")
+        raise HTTPException(
+            500, f"موظف المتصفح وقف يا صاحبي: {str(e)[:200]}")
+
+
+def _browser_task_run(req, log, status, session_status, sync_playwright):
     with sync_playwright() as pw:
         if req.use_employee_profile:
             # بروفايل دائم: جلسات دخول الموظف بتفضل محفوظة بين المهام
@@ -726,6 +811,8 @@ except Exception:
 
 
 if __name__ == "__main__":
+    import threading
+    threading.Thread(target=_warm_chromium, daemon=True).start()
     if os.environ.get("WORKER_MODE") == "fastapi":
         import uvicorn
         uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "7860")))
