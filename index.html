@@ -21,7 +21,7 @@ button.big{background:#0b6e5d;color:#fff;border:0;border-radius:14px;padding:12p
 img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -147,15 +147,23 @@ async function cloudCall(action,data){const c=store.get('cloud',{});if(!c.url)re
  try{const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
   body:JSON.stringify(Object.assign({action,token:c.token||''},data||{}))});
   if(!r.ok)return null;const j=await r.json();return j&&j.ok!==false?j:null;}catch(e){return null;}}
-async function brainReply(q,pair){const cloud=await cloudCall('chat',{text:q});
+async function brainReply(q,pair){const cloud=await cloudCall('chat',{text:q,reData:/عقار|شقة|فيلا|إيجار|تمليك|مدينتي|الرحاب/.test(q)?(store.get('reData','')||''):''});
  if(cloud&&cloud.text)return reply(cloud.text,pair);
  const cfg=store.get('brain',{});
  if(cfg.ollama){try{const r=await fetch(cfg.ollama.replace(/\/$/,'')+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({model:cfg.model||'qwen2.5:3b',stream:false,messages:[{role:'system',content:'إنت صاحب ومساعد شخصي، بتكلم مصري بسيط وبتخاطب المستخدم يا صاحبي وبتنفذ على طول.'},{role:'user',content:q}]})});
    if(r.ok){const j=await r.json();return reply(j.message.content,pair);}}catch(e){}}
- if(cfg.key){try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key='+encodeURIComponent(cfg.key),
-   {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:'إنت صاحب ومساعد، كلم مصري وخاطب يا صاحبي. '+q}]}]})});
-   if(r.ok){const j=await r.json();return reply(j.candidates[0].content.parts[0].text,pair);}}catch(e){}}
+ if(cfg.key){const keys=cfg.key.split(/[,;\n]/).map(k=>k.trim()).filter(Boolean);
+  const models=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'];
+  for(const key of keys){let quota=false;
+   for(const model of models){try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent?key='+encodeURIComponent(key),
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:'إنت صاحب ومساعد، كلم مصري وخاطب يا صاحبي. '+q}]}]})});
+    if(r.ok){const j=await r.json();const t=j.candidates?.[0]?.content?.parts?.[0]?.text;if(t)return reply(t,pair);}
+    const e=await r.json().catch(()=>({}));const msg=e.error?.message||'';
+    const sug=msg.match(/models\/(gemini-[\w.-]+)/i);if(sug&&!models.includes(sug[1]))models.push(sug[1]);
+    if(r.status===429||/RESOURCE_EXHAUSTED/.test(msg)){quota=true;break;}
+   }catch(e){}}
+   if(!quota)break;}}
  return null;}
 async function searchReply(q,pair){const topic=q.replace(/ابحث عن|دور على|أخبار|اخبار/g,'').trim();
  return taskReply('بيبحث دلوقتي',['بيسأل محرك البحث','بيجمع النتيجة'],async()=>{
@@ -165,6 +173,41 @@ async function searchReply(q,pair){const topic=q.replace(/ابحث عن|دور �
   card.innerHTML='افتح نتائج البحث المباشرة عن «'+esc(topic)+'»:<br>';
   const a=document.createElement('a');a.target='_blank';a.href='https://duckduckgo.com/?q='+encodeURIComponent(topic);a.textContent='🔎 نتائج البحث';card.appendChild(a);
   return {text:'دي أحدث نتائج البحث يا صاحبي:',node:card};},pair);}
+
+/* ---------- Real-estate advisor ---------- */
+const RE_BRAIN='خريطة مدينتي: مجموعات 121-126 مرحلة B12 (كرافت زون، إيست هب، مجرى السيل). مجموعات 101-104 مرحلة B10 (All Seasons Park). الرحاب 1: مراحل 1-5، الرحاب 2: مراحل 7-10. عقود طلعت مصطفى: التنازل داخل الشركة بعد براءة الذمة ورسوم التنازل. التخصيص (هيئة مجتمعات/بنك إسكان): التنازل بجهاز المدينة بتوكيل وإذن توريد وتصرفات عقارية.';
+function cleanWA(raw){return (raw||'').split(/\r?\n/).filter(l=>!/استبعاد الوسائط|<المرفق:|Media omitted|مشفرة|end-to-end|تم حذف هذه الرسالة|This message was deleted|\.vcf|أنشأ مجموعة|created group/.test(l)).join('\n').replace(/\n{3,}/g,'\n\n').trim();}
+function reListings(){const data=store.get('reData','')||'';
+ return data.split(/\n\s*\n/).map(b=>b.trim()).filter(b=>b.length>15).map(b=>{
+  const price=parseFloat(((b.match(/(\d[\d,.]*)\s*(مليون|الف|ألف|جنيه|ج\.?م)/)||[])[1]||'').replace(/,/g,''))||0;
+  const mult=/مليون/.test(b)&&price<1000?1e6:/ألف|الف/.test(b)&&price<1000?1e3:1;
+  const area=parseFloat((b.match(/(\d{2,4})\s*(متر|م2|م²)/)||[])[1])||0;
+  return {text:b,price:price*mult,area,perM:price&&area?Math.round(price*mult/area):0,
+   rent:/إيجار|ايجار|للايجار/.test(b),code:(b.match(/\b(Ms?\d+|كود[^\s]*)/i)||[])[1]||''};});}
+function reLocal(q,pair){const list=reListings();
+ if(!list.length)return reply('لسه مفيش داتا إعلانات يا صاحبي. دوس ➕ ← 🏢 مستشار عقارات والصق الإعلانات، وبعدها أفرز وأرتب لك على طول.',pair);
+ const budget=parseFloat(((q.match(/(\d[\d,.]*)\s*(مليون|الف|ألف)/)||[])[1]||'').replace(/,/g,''))||0;
+ const bMult=/مليون/.test(q)&&budget<1000?1e6:budget?1e3:1;
+ const wantRent=/إيجار|ايجار/.test(q),wantSale=/تمليك|شراء|اشتري/.test(q);
+ const areas=['مدينتي','الرحاب','التجمع','العاصمة','الشروق','B12','B10','B6','B8'];
+ const loc=areas.find(a=>q.includes(a));
+ let out=list.filter(x=>(!wantRent||x.rent)&&(!wantSale||!x.rent)&&(!loc||x.text.includes(loc)));
+ out.sort((a,b)=>{const sa=budget?Math.abs(a.price-budget*bMult):a.perM||9e9;
+  const sb=budget?Math.abs(b.price-budget*bMult):b.perM||9e9;return sa-sb;});
+ const top=out.slice(0,5);
+ if(!top.length)return reply('مفيش وحدات مطابقة في الداتا الحالية يا صاحبي، جرّب توسع الميزانية أو المنطقة.',pair);
+ return reply('أقرب '+top.length+' وحدات لطلبك يا صاحبي:\n\n'+top.map((x,i)=>(i+1)+'. '+(x.code?'['+x.code+'] ':'')+(x.rent?'إيجار':'تمليك')+(x.price?' — '+x.price.toLocaleString('ar-EG')+' جنيه':'')+(x.area?' — '+x.area+' متر':'')+(x.perM?' — المتر '+x.perM.toLocaleString('ar-EG'):'')+'\n'+x.text.slice(0,220)).join('\n\n'),pair);}
+async function reReply(q,pair){
+ if(/قانوني|قانونية|تنازل|عقد|تصرفات|ضريبة/.test(q)){
+  const prompt='استشارة عقارية قانونية مصرية: '+q+'\nمعرفة مخزنة: '+(store.get('reBrain','')||RE_BRAIN)+'\nاشرح بدقة وبنقاط، واختم بتنبيه إنها إرشادية ولازم مراجعة محامي أو الجهة المختصة.';
+  const b=await brainReply(prompt,pair);if(b)return b;
+  return reply((store.get('reBrain','')||RE_BRAIN)+'\n\n⚠️ دي معلومة إرشادية يا صاحبي، قبل أي إجراء راجع محامي أو الجهة المختصة.',pair);}
+ if(/اكتب إعلان|اكتب اعلان|صياغة إعلان|تسويق/.test(q)){
+  const prompt='اكتب إعلان عقاري بيعي قوي بالمصري للوحدة دي، من غير اختراع مواصفات: '+q+'\nمن الداتا: '+(store.get('reData','')||'').slice(0,8000);
+  const b=await brainReply(prompt,pair);if(b)return b;}
+ const prompt='طلب عميل عقاري: '+q+'\nافحص داتا الإعلانات: الإيجار الأقدم من 25 يوم استبعده، العمولة من المستأجر نبه (لازم مستأجر مباشر)، التمليك اعرضه حتى لو قديم، اذكر الكود، رتب المطابق ثم الأقرب، واحسب سعر المتر. ما تخترعش وحدات.';
+ const b=await brainReply(prompt,pair);if(b)return b;
+ return reLocal(q,pair);}
 /* ---------- Main handle ---------- */
 async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
  const yt=q.match(/https?:\/\/[^\s]*(youtube\.com|youtu\.be)[^\s]*/);
@@ -193,11 +236,12 @@ async function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
  if(/اعرض الخزنة|الخزنة/.test(q)){const v=store.get('vault',[]);
   return reply(v.length?'ملفات الخزنة يا صاحبي:\n'+v.map(x=>'• '+x.name+' ('+Math.round(x.size/1024)+' كيلوبايت)').join('\n'):'الخزنة فاضية يا صاحبي، اعمل ملف وهتلاقيه هنا.',pair);}
  if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه|قدراتك|مساعدة/.test(q))
-  return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• أتصل بمخ محلي Ollama أو سيرفر سحابي فيه مستشارين احتياطي كتير عشان الشغل ما يقفش',pair);
+  return reply('أعرف يا صاحبي:\n• أفتكر وأدير مهام وتذكيرات\n• أعمل ملفات ورد وإكسيل وبوربوينت وPDF بتنزيل مباشر\n• أحلل ملفات وصور وصوت وفيديو وZIP وEXE من غير تشغيل\n• أعدّل صور وأعلّي جودتها وأغير خلفيتها\n• تعليق صوتي وريكورد وأتعلم نطقك ولهجتك\n• أتدرب منك بـ«اتدرب» وأحفظ مهارات\n• أبحث في النت وأحلل روابط فيديو وشارتات\n• مستشار عقارات: فرز إعلانات وترتيب واستشارة قانونية من ➕\n• أتصل بمخ محلي Ollama أو سيرفر سحابي فيه مستشارين احتياطي كتير عشان الشغل ما يقفش',pair);
  if(yt){const url=yt[0];const vids=store.get('videos',[]);vids.push({url,at:new Date().toISOString()});store.set('videos',vids);
   return taskReply('بيحلل الفيديو',['بيجيب بيانات الفيديو','بيحفظه في ذاكرة الفيديو'],async()=>{
    let title='';try{const r=await fetch('https://noembed.com/embed?url='+encodeURIComponent(url));const j=await r.json();title=j.title||'';}catch(e){}
    return 'حفظت الفيديو يا صاحبي'+(title?': «'+title+'»':'')+'\nالتفريغ الكامل بالنص محتاج محرك تفريغ (Whisper المحلي أو المستشار) — أول ما يتربط هفرّغه كله بالتوقيتات وأحفظه، وتسألني عن أي تفصيلة من غير ما نرجع للرابط.';},pair);}
+ if(/عقارات|مستشار عقاري|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|تنازل/.test(q)&&!/تعليق صوتي|تعليق صوتى/.test(q))return reReply(q,pair);
  if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q)&&!/ملف|جدول/.test(q))
   return reply('تحليل الشارت يا صاحبي:\n• الاتجاه العام: حدده من القمم والقيعان على الإطار الأكبر\n• الدعم والمقاومة: أقرب مستويات لمسها السعر أكتر من مرة\n• السيناريو الأقرب: استمرار الاتجاه لو كسر المقاومة بثبات، وانعكاس لو فقد الدعم\n• إدارة المخاطرة: ما تخاطرش بأكتر من ١-٢٪ في الصفقة\nارفع صورة الشارت وأنا أقرأ ألوانه واتجاهه من الصورة نفسها.\n⚠️ ده تحليل تعليمي مش نصيحة مالية.',pair);
  if(/تعليق صوتي|تعليق صوتى|فويس أوفر/.test(q)){const topic=q.replace(/اعملي|اعملى|اعمل|تعليق صوتي|تعليق صوتى|فويس أوفر/g,'').trim();
@@ -250,6 +294,17 @@ document.getElementById('mCloud').onclick=()=>{menu.style.display='none';const c
  const token=prompt('كلمة سر السيرفر (SHARED_SECRET) أو سيبها فاضية:',c.token||'');if(token===null)return;
  store.set('cloud',{url:url.trim(),token:token.trim()});
  reply(url.trim()?'تمام يا صاحبي، السيرفر السحابي اتربط ☁️ دلوقتي الشغل المجدول بيتنفذ حتى وجهازك مقفول، وقولي «جدول أخبار الدهب كل يوم الساعة ٩» وأنا أظبطه.':'فصلت السيرفر السحابي يا صاحبي.');};
+document.getElementById('mRE').onclick=()=>{menu.style.display='none';
+ const cur=store.get('reData','')||'';
+ const data=prompt('🏢 مستشار عقارات يا صاحبي\nعندك داتا '+Math.round(cur.length/1024)+' كيلوبايت (~'+reListings().length+' إعلان).\nالصق إعلانات جديدة (واتساب أو نص) وهتتضاف بعد التنضيف، أو اكتب «استبدال:» قبلها لاستبدال الكل، أو «مسح» لمسح الداتا:','');
+ if(data===null)return;
+ if(data.trim()==='مسح'){store.set('reData','');reply('مسحت داتا الإعلانات يا صاحبي.');return;}
+ if(!data.trim()){reply('تمام يا صاحبي، اسألني عن شقة أو إيجار أو تمليك وأنا أفرز لك من الداتا.');return;}
+ const replace=data.trim().startsWith('استبدال:');
+ const cleaned=cleanWA(data.replace(/^\s*استبدال:/,''));
+ store.set('reData',replace?cleaned:((cur+'\n\n'+cleaned).trim()));
+ cloudCall('remember',{text:'داتا إعلانات عقارية محدثة ('+Math.round(cleaned.length/1024)+' كيلوبايت)'});
+ reply('حفظت الداتا يا صاحبي بعد تنضيف شوائب الواتساب. بقى عندك ~'+reListings().length+' إعلان. اسألني: «عايز شقة تمليك في مدينتي بـ ٥ مليون» مثلًا.');};
 document.getElementById('mRec').onclick=()=>{menu.style.display='none';modal.style.display='block';document.getElementById('prev').innerHTML='';showRec('idle');};
 document.getElementById('mClose').onclick=()=>{modal.style.display='none';if(recStream)recStream.getTracks().forEach(t=>t.stop());};
 async function startRec(){try{recStream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];recorder=new MediaRecorder(recStream);

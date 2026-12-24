@@ -6,6 +6,7 @@ caller explicitly asks for a live call. Quotas are respected: on a 429 the
 caller falls back to the next legitimate provider or waits.
 """
 from __future__ import annotations
+import re
 
 import json
 import os
@@ -143,17 +144,26 @@ def call_provider(provider_key: str, prompt: str,
         return data["choices"][0]["message"]["content"]
 
     if provider_key == "gemini":
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash-lite")
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{model}:generateContent"
-        )
-        data = _post_json(
-            url,
-            {"contents": [{"parts": [{"text": prompt}]}]},
-            {"x-goog-api-key": api_key},
-        )
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+        override = os.environ.get("GEMINI_MODEL")
+        models = [override] if override else ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        keys = [k.strip() for k in re.split(r"[,;\n]", api_key) if k.strip()]
+        last = None
+        for key in keys:
+            for model in list(models):
+                try:
+                    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+                           f"{model}:generateContent")
+                    data = _post_json(url, {"contents": [{"parts": [{"text": prompt}]}]},
+                                      {"x-goog-api-key": key})
+                    return data["candidates"][0]["content"]["parts"][0]["text"]
+                except Exception as e:
+                    last = e
+                    m = re.search(r"models/(gemini-[\w.-]+)", str(e))
+                    if m and m.group(1) not in models:
+                        models.append(m.group(1))
+                    if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                        break
+        raise last
 
     if provider_key == "groq":
         model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")

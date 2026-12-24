@@ -98,7 +98,7 @@ function hourly_() {
 /* ---------------- الشات والمستشارين ---------------- */
 
 var ADVISORS = [
-  { name: 'Gemini', keyProp: 'GEMINI_API_KEY', modelProp: 'GEMINI_MODEL', model: 'gemini-2.0-flash', kind: 'gemini' },
+  { name: 'Gemini', keyProp: 'GEMINI_API_KEY', modelProp: 'GEMINI_MODEL', model: 'gemini-3.8-flash', models: ['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-2.5-flash','gemini-2.5-flash-lite'], kind: 'gemini' },
   { name: 'Groq', keyProp: 'GROQ_API_KEY', modelProp: 'GROQ_MODEL', model: 'llama-3.3-70b-versatile', url: 'https://api.groq.com/openai/v1/chat/completions' },
   { name: 'Cerebras', keyProp: 'CEREBRAS_API_KEY', modelProp: 'CEREBRAS_MODEL', model: 'llama-3.3-70b', url: 'https://api.cerebras.ai/v1/chat/completions' },
   { name: 'OpenRouter', keyProp: 'OPENROUTER_API_KEY', modelProp: 'OPENROUTER_MODEL', model: 'meta-llama/llama-3.3-70b-instruct:free', url: 'https://openrouter.ai/api/v1/chat/completions' },
@@ -125,7 +125,9 @@ function chat_(body) {
   var q = String(body.text || '').trim();
   if (!q) return { text: 'قولي محتاج إيه يا صاحبي.' };
   var memory = sheetRows_('Memory').slice(-20).map(function (r) { return r[1]; }).join('\n');
-  var prompt = PERSONA + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
+  var re = /عقار|شقة|فيلا|إيجار|ايجار|تمليك|مدينتي|الرحاب|التجمع|العاصمة الإدارية|الشروق|تنازل|عمولة/.test(q);
+  var reSkill = re ? '\nمهارة مستشار العقارات: إنت خبير عقاري مصري (مدينتي، الرحاب، القاهرة الجديدة، العاصمة، الشروق). افحص داتا الإعلانات المرفقة إن وجدت: الإيجار الأقدم من ٢٥ يوم استبعده، ولو العمولة من المستأجر نبه (لازم مستأجر مباشر)، التمليك اعرضه حتى لو قديم، اذكر كود الوحدة، رتب المطابق ١٠٠٪ ثم الأقرب مواصفات ثم الأقرب ميزانية، واحسب سعر المتر وقارن. اكتب إعلان بيعي أو سكريبت تعليق صوتي لو اتطلب. الاستشارة القانونية: اشرح بدقة واختم بتنبيه إنها إرشادية ولازم مراجعة محامي/الجهة المختصة قبل أي إجراء. ما تخترعش وحدات أو أسعار مش في الداتا.' : '';
+  var prompt = PERSONA + reSkill + (body.reData ? '\nداتا الإعلانات:\n' + String(body.reData).slice(0, 60000) : '') + (memory ? '\nاللي فاكره عن صاحبك:\n' + memory : '') + '\n\nصاحبك بيقول: ' + q;
   var chain = configuredAdvisors_();
   if (!chain.length) return { text: 'لسه ما ربطتش مستشار يا صاحبي. حط أي مفتاح مجاني في Script Properties (Gemini أو Groq أو غيرهم) وأنا أشتغل على طول.' };
   // تدوير نقطة البداية كل مرة عشان الحمل يتوزع والكوتا تعيش أطول
@@ -151,9 +153,28 @@ function chat_(body) {
   return { text: 'المستشارين كلهم تعبانين دلوقتي يا صاحبي (' + errors.join(' | ') + '). جرب كمان شوية، وطلبك محفوظ عندي.' };
 }
 
+function keysOf_(a){return String(prop_(a.keyProp)||'').split(/[,;\n]/).map(function(k){return k.trim();}).filter(Boolean);}
 function callAdvisor_(a, prompt) {
-  var key = prop_(a.keyProp);
-  var model = prop_(a.modelProp) || a.model;
+  var keys = keysOf_(a); if (!keys.length) throw new Error('مفيش مفتاح');
+  var override = prop_(a.modelProp);
+  var models = override ? [override] : (a.models || [a.model]);
+  var lastErr = null;
+  for (var ki = 0; ki < keys.length; ki++) {
+    for (var mi = 0; mi < models.length; mi++) {
+      try { return callAdvisorOnce_(a, prompt, keys[ki], models[mi]); }
+      catch (err) {
+        lastErr = err;
+        var msg = String(err.message || err);
+        // النموذج اتلغى؟ جرّب اللي بعده، ولو جوجل اقترح اسم نموذج جرّبه فورًا
+        var sug = msg.match(/models\/(gemini-[\w.-]+)/i);
+        if (sug && models.indexOf(sug[1]) < 0) models.push(sug[1]);
+        if (/429|quota|RESOURCE_EXHAUSTED/i.test(msg)) break; // كوتا المفتاح خلصت: المفتاح اللي بعده
+      }
+    }
+  }
+  throw lastErr || new Error('فشل المستشار');
+}
+function callAdvisorOnce_(a, prompt, key, model) {
   if (a.kind === 'gemini') {
     var res = UrlFetchApp.fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(key),
@@ -164,9 +185,7 @@ function callAdvisor_(a, prompt) {
     return j.candidates[0].content.parts.map(function (p) { return p.text || ''; }).join('');
   }
   var url = a.url;
-  if (a.kind === 'cloudflare') {
-    url = 'https://api.cloudflare.com/client/v4/accounts/' + prop_('CLOUDFLARE_ACCOUNT_ID') + '/ai/v1/chat/completions';
-  }
+  if (a.kind === 'cloudflare') url = 'https://api.cloudflare.com/client/v4/accounts/' + prop_('CLOUDFLARE_ACCOUNT_ID') + '/ai/v1/chat/completions';
   var r = UrlFetchApp.fetch(url, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { Authorization: 'Bearer ' + key },
