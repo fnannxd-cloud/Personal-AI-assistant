@@ -170,6 +170,20 @@ const INTENTS=[
  {id:'design',label:'بيصمم البوستر…',phrases:['بوستر','اعلان على كانفا','تصميم على كانفا','اعملى تصميم','صمملي','صمم لى'],keys:['بوستر','تصميم','كانفا','canva','فلاير','بنر']},
  {id:'realestate',label:'بيفرز الإعلانات…',phrases:['مستشار عقارات','شقه للايجار','شقه للبيع'],keys:['عقار','عقارات','شقه','فيلا','ايجار','تمليك','مدينتي','الرحاب','تنازل','دوبلكس','بنتهاوس']}
 ];
+/* أولوية نية: تسجيل دخول الموظف / ربط موقع / مهمة متصفح تكسب التصميم دايمًا.
+   «سجل دخول الموظف فى كانفا» مهمة متصفح، مش بوستر — التصميم بس لما
+   يبقى فيه اسم تصميم صريح (بوستر/تصميم/اعلان)، وكلمة كانفا لوحدها
+   عمرها ما تعمل بوستر. */
+function hasDesignNoun(q){return /بوستر|تصميم|اعلان|فلاير|بنر/.test(normQ(q));}
+function isEmployeeLoginPhrase(q){const n=normQ(q);
+ return /(سجل|تسجيل|دخل|ادخل|دخول).*(الموظف|بحساب الموظف)|الموظف.*(يسجل|يدخل|تسجيل دخول|سجل دخول|دخول)/.test(n);}
+function isConnectPhrase(q){const n=normQ(q);
+ if(/اربط api|اربط مستشار|اربط مخ|اربط السيرفر|اربط جهاز/.test(n))return false;
+ return /(اربط|اربطني|وصلني|ربط|connect)/.test(n);}
+function isBrowserTaskPhrase(q){const n=normQ(q);
+ return isEmployeeLoginPhrase(q)||isConnectPhrase(q)||
+  /وافق علي مهمه المتصفح|الغي مهمه المتصفح|اعرض مهام المتصفح|مهمه متصفح|موظف المتصفح|حاله جلسات الموظف|جلسات الموظف|ادخل موقع|افتح موقع/.test(n);}
+function isDesignRequest(q){return hasDesignNoun(q)&&!isBrowserTaskPhrase(q);}
 function classifyIntent(q){
  const n=normQ(q),toks=n?n.split(' '):[];
  const scored=INTENTS.map(it=>{
@@ -184,6 +198,7 @@ function classifyIntent(q){
    let best=0;for(const t of toks)best=Math.max(best,tokScore(t,kn));
    score+=best;}
   return {id:it.id,label:it.label,score};}).sort((a,b)=>b.score-a.score);
+ if(!isDesignRequest(q)){const d=scored.find(x=>x.id==='design');if(d)d.score=0;scored.sort((a,b)=>b.score-a.score);}
  const top=scored[0]||{id:null,score:0},second=scored[1]||{score:0};
  const hasVerb=toks.some(t=>ACTION_VERBS.some(v=>tokScore(t,v)>=3));
  /* جدول + وقت/أخبار = جدولة مش جدول ورقي */
@@ -196,7 +211,7 @@ function classifyIntent(q){
  if(stems.some(t=>['فرغ','تفرغ'].includes(t)))boost('transcribe',8);
  scored.sort((a,b)=>b.score-a.score);
  const best=scored[0],runner=scored[1]||{score:0};
- return {intent:best.id,label:best.label,score:best.score,second:runner.score,
+ return {intent:best.score>0?best.id:null,label:best.score>0?best.label:'بيجهّز الرد…',score:best.score,second:runner.score,
   confident:best.score>=8||(best.score>=5&&best.score>=runner.score+2),
   actionable:hasVerb||best.score>=3,hasVerb,normalized:n,tokens:toks,ranked:scored.slice(0,3)};}
 
@@ -340,7 +355,7 @@ async function replyLearned(entry,q,pair){
   if(dt)return reply(await dateTimeReplyLive(dt),pair);
   return searchReply(q,pair);} /* بحث جديد، مش إجابة محفوظة */
  if(entry.intent==='greeting')return reply(pick('hi',GREETING_ANSWERS),pair);
- if(entry.intent&&INTENTS.some(i=>i.id===entry.intent)){
+ if(entry.intent&&INTENTS.some(i=>i.id===entry.intent)&&!(entry.intent==='design'&&!isDesignRequest(q))){
   const done=await executeIntent(entry.intent,entry.canonical||q,pair);
   if(done)return done;}
  if(entry.answer)return reply(entry.answer,pair);
@@ -733,7 +748,8 @@ function isImageOp(q){const n=normQ(q),c=classifyIntent(q);
  if(c.intent==='bg'&&c.score>=4)return true; /* الخلفية لها الأولوية على التحسين */
  if(c.intent==='enhance'&&c.score>=4)return true;
  return /قص مربع|اكتب عليها/.test(n);}
-function guessLabel(q){if(capabilityQuestion(q||''))return 'بيجهّز الرد…';
+function guessLabel(q){if(isBrowserTaskPhrase(q||''))return 'موظف المتصفح بيجهّز المهمة…';
+ if(capabilityQuestion(q||''))return 'بيجهّز الرد…';
  if(dateTimeKind(q||''))return 'بيجيب الوقت من النت…';
  if(isFactualQuestion(q||'')||needsLiveUpdate(q||''))return 'بيبحث دلوقتي…';
  const c=classifyIntent(q||'');
@@ -1607,12 +1623,13 @@ async function executeIntent(intent,q,pair){
    return reply(lastMediaFile?'فهمتك يا صاحبي. قولي «فرغلى الفيديو» وأفرّغه كله بالتوقيتات وأحفظه في ذاكرة الفيديو.':'ابعت رابط الفيديو أو ارفع ملفه من ➕ يا صاحبي، وأنا أحلله وأفرّغه كله بالتوقيتات.',pair);
   case 'chart':
    return reply('تحليل الشارت يا صاحبي:\n• الاتجاه العام: حدده من القمم والقيعان على الإطار الأكبر\n• الدعم والمقاومة: أقرب مستويات لمسها السعر أكتر من مرة\n• السيناريو الأقرب: استمرار الاتجاه لو كسر المقاومة بثبات، وانعكاس لو فقد الدعم\n• إدارة المخاطرة: ما تخاطرش بأكتر من ١-٢٪ في الصفقة\nارفع صورة الشارت وأنا أقرأ اتجاهه من الصورة نفسها.\n⚠️ ده تحليل تعليمي مش نصيحة مالية.',pair);
-  case 'design': return designReply(q,pair);
+  case 'design': return isDesignRequest(q)?designReply(q,pair):null;
   case 'realestate': return reReply(q,pair);
  }
  return null;}
 /* لو الفهم المحلي مش متأكد والمستشار مربوط: يصنّف النية JSON وننفذ، مش رد عام */
 async function advisorClassify(q){
+ if(isBrowserTaskPhrase(q))return null; /* متصفح/دخول موظف/ربط: مش تصميم أبدًا */
  if(!advisorConnected())return null;
  const ids=INTENTS.map(i=>i.id).join(',');
  const prompt='صنّف طلب المستخدم العربي ده (ممكن يكون بلهجة أو فيه أخطاء إملائية أو كلمات ناقصة) لواحدة من النوايا دي بس: '+ids+',other\nرجّع JSON بس من غير أي كلام: {"intent":"...","topic":"الموضوع باختصار"}\nالطلب: '+q;
@@ -1628,13 +1645,48 @@ async function process(q,pair,p){
  if(capQ)return reply(pick('cap',capQ.answers),pair);
  if(/منهج التدريب|مهارات التدريب|خطة التدريب|خطة تدريب|قائمة مهارات|قايمة مهارات/.test(normQ(q)))return reply(curriculumText(),pair);
  if(/درب نفسك|درّب نفسك|اتدرب من المستشار|علم نفسك من المستشار/.test(normQ(q)))return trainSelf(q,pair);
- if(classifyIntent(q).intent==='design'&&classifyIntent(q).score>=4&&!/اربط|ربط/.test(normQ(q)))return designReply(q,pair);
  if(/اعمل حساب الموظف|حساب الموظف|هوية الموظف|جهز الموظف|انشئ حساب.*موظف|أنشئ حساب.*موظف/.test(normQ(q)))return employeeSetupReply(pair);
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
  if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
  if(/^(تم الربط|خلصت الربط|دخلت خلاص|سجلت دخول|تم تسجيل الدخول)/.test(normQ(q))){const d=markConnectorDone(q,pair);if(d)return d;}
  {const conn=connectSite(q,pair);if(conn)return conn;}
+ if(/مهمة متصفح|موظف المتصفح|ادخل موقع|افتح موقع/.test(q)&&!/اعرض|قائمة/.test(q)){
+  if(/chatgpt|gemini\.google|aistudio|web\.whatsapp/i.test(q))
+   return reply('دي مواقع ما ينفعش أتمتها يا صاحبي، دي معمولة للإنسان يستخدمها بنفسه. أقدر أجهز لك الكلام وتلزقه إنت، أو نشتغل بمستشار رسمي.',pair);
+  const jobs=store.get('browserJobs',[]);
+  const connHit=connectorList().find(c=>normQ(q).includes(normQ(c.name)));
+  const goal=connHit&&!/https?:\/\//.test(q)?q+' '+connHit.url:q;
+  const emp=employeeIdentity();
+  const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:connHit?connHit.name:'',
+   profile:'employee',employeeEmail:emp?emp.email:'',employeeLogin:false};
+  jobs.push(job);store.set('browserJobs',jobs);
+  return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\nالخطوات: أفتح الموقع، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».\nملحوظة: التنفيذ الحي محتاج متصفح شغال على جهازك أو خدمة متصفح، هنا بتتجهز وتتتابع.',pair);}
+ if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);
+  let ji=-1;for(let i=jobs.length-1;i>=0;i--)if(/مستن|جاهز/.test(jobs[i].status||'')){ji=i;break;}
+  const j=ji>=0?jobs[ji]:null;
+  if(!j)return reply('مفيش مهمة متصفح مستنية موافقتك يا صاحبي. قولي «سجل دخول الموظف فى كانفا» الأول وأجهزها لك.',pair);
+  j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);
+  const url=(j.goal.match(/https?:\/\/[^\s]+/)||[])[0];
+  if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['بيفتح الموقع','بينفذ الخطوات المعتمدة','بيصور النتيجة'],async()=>{
+   const steps=JSON.stringify(j.employeeLogin?[]:[{action:'scroll',amount:800}]);
+   const res=(await workerTool('browser_task',
+    [url,steps,true,j.employeeEmail||'',!!j.employeeLogin],180000)).json;
+   if(j.employeeLogin)setEmployeeSession(siteHost(url),j.site||siteHost(url),
+    res.session_status==='logged_in'?'مسجل دخوله':'وقف عند الدخول أو التحقق');
+   j.status=res.status;store.set('browserJobs',jobs);
+   const wrap=document.createElement('div');
+   if(res.screenshot_b64){const img=document.createElement('img');img.className='prev';
+    img.src='data:image/png;base64,'+res.screenshot_b64;wrap.appendChild(img);}
+   const sessionLine='\nحالة الجلسة: '+(res.session_status==='logged_in'?'مسجل دخوله ✅ الجلسة محفوظة في بروفايل الموظف على جهاز الكلود.':'وقف عند الدخول أو التحقق ⏸️ — دي خطوة محتاجاك إنت (CAPTCHA أو رمز تحقق)، وبعدها قولي «وافق على مهمة المتصفح» أكمل.');
+   return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):'+sessionLine+'\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
+  return reply('وافقت يا صاحبي، بس المهمة لسه ما اتنفذتش: '+(workerCfg()?'مفيش رابط موقع في المهمة.':'جهاز الكلود مش مربوط من ➕ ← 🖥️.')+
+   '\nحالة الجلسة: لسه ما بدأتش، والمهمة محفوظة مستنية. أول ما تربط جهاز الكلود قولي «وافق على مهمة المتصفح» وأنفذها وأقولك حالة الجلسة.',pair);}
+ if(/الغي مهمة المتصفح|إلغاء مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);jobs.pop();store.set('browserJobs',jobs);
+  return reply('لغيت مهمة المتصفح يا صاحبي.',pair);}
+ if(/اعرض مهام المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);
+  return reply(jobs.length?'مهام المتصفح يا صاحبي:\n'+jobs.map((x,i)=>(i+1)+'. '+x.goal+' — '+x.status).join('\n'):'مفيش مهام متصفح يا صاحبي.',pair);}
+ if(isDesignRequest(q)&&classifyIntent(q).intent==='design'&&classifyIntent(q).score>=4)return designReply(q,pair);
  if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
  if(isImageOp(q))return imageOp(q,pair);
  const dtKind=dateTimeKind(q);
@@ -1667,37 +1719,6 @@ async function process(q,pair,p){
   return reply(pr.count?'تمام يا صاحبي، نطقك محفوظ عندي من '+pr.count+' ريكورد وبطبقه على التعليق الصوتي.':'سجّل ريكورد الأول من ➕ يا صاحبي وضيفه للرسالة، وبعدين قولي اتدرب على نطقي.',pair);}
  if(/اعرض ذاكرة الفيديو|ذاكرة الفيديو/.test(q)){const v=store.get('videos',[]);
   return reply(v.length?'الفيديوهات المحفوظة يا صاحبي:\n'+v.map((x,i)=>(i+1)+'. '+(x.title||x.url)).join('\n')+'\nالتفريغ الكامل بيتحفظ أول ما محرك التفريغ يتربط، وبعدها تسألني عن أي تفصيلة من الذاكرة.':'لسه مفيش فيديوهات يا صاحبي، ابعت رابط فيديو وأنا أحفظه.',pair);}
- if(/مهمة متصفح|موظف المتصفح|ادخل موقع|افتح موقع/.test(q)&&!/اعرض|قائمة/.test(q)){
-  if(/chatgpt|gemini\.google|aistudio|web\.whatsapp/i.test(q))
-   return reply('دي مواقع ما ينفعش أتمتها يا صاحبي، دي معمولة للإنسان يستخدمها بنفسه. أقدر أجهز لك الكلام وتلزقه إنت، أو نشتغل بمستشار رسمي.',pair);
-  const jobs=store.get('browserJobs',[]);
-  const connHit=connectorList().find(c=>normQ(q).includes(normQ(c.name)));
-  const goal=connHit&&!/https?:\/\//.test(q)?q+' '+connHit.url:q;
-  const emp=employeeIdentity();
-  const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:connHit?connHit.name:'',
-   profile:'employee',employeeEmail:emp?emp.email:'',employeeLogin:false};
-  jobs.push(job);store.set('browserJobs',jobs);
-  return reply('جهزت مهمة المتصفح يا صاحبي:\nالهدف: '+q+'\nالخطوات: أفتح الموقع، أقف عند تسجيل الدخول أو التحقق عشانك، أنفذ، وأصور النتيجة.\nالإرسال أو النشر أو الدفع أو المسح محتاج موافقتك الصريحة الأول. قولي «وافق على مهمة المتصفح» أو «الغي مهمة المتصفح».\nملحوظة: التنفيذ الحي محتاج متصفح شغال على جهازك أو خدمة متصفح، هنا بتتجهز وتتتابع.',pair);}
- if(/وافق على مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);const j=jobs[jobs.length-1];
-  if(!j)return reply('مفيش مهمة متصفح مستنية يا صاحبي.',pair);
-  j.status='جاهزة للتنفيذ';store.set('browserJobs',jobs);
-  const url=(j.goal.match(/https?:\/\/[^\s]+/)||[])[0];
-  if(workerCfg()&&url)return taskReply('موظف المتصفح شغال على جهاز الكلود',['بيفتح الموقع','بينفذ الخطوات المعتمدة','بيصور النتيجة'],async()=>{
-   const steps=JSON.stringify(j.employeeLogin?[]:[{action:'scroll',amount:800}]);
-   const res=(await workerTool('browser_task',
-    [url,steps,true,j.employeeEmail||'',!!j.employeeLogin],180000)).json;
-   if(j.employeeLogin)setEmployeeSession(siteHost(url),j.site||siteHost(url),
-    res.session_status==='logged_in'?'مسجل دخوله':'وقف عند الدخول أو التحقق');
-   j.status=res.status;store.set('browserJobs',jobs);
-   const wrap=document.createElement('div');
-   if(res.screenshot_b64){const img=document.createElement('img');img.className='prev';
-    img.src='data:image/png;base64,'+res.screenshot_b64;wrap.appendChild(img);}
-   return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
-  return reply('وافقت يا صاحبي، المهمة جاهزة. التنفيذ الحي محتاج جهاز الكلود مربوط من ➕ ← 🖥️ ورابط الموقع في المهمة.',pair);}
- if(/الغي مهمة المتصفح|إلغاء مهمة المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);jobs.pop();store.set('browserJobs',jobs);
-  return reply('لغيت مهمة المتصفح يا صاحبي.',pair);}
- if(/اعرض مهام المتصفح/.test(q)){const jobs=store.get('browserJobs',[]);
-  return reply(jobs.length?'مهام المتصفح يا صاحبي:\n'+jobs.map((x,i)=>(i+1)+'. '+x.goal+' — '+x.status).join('\n'):'مفيش مهام متصفح يا صاحبي.',pair);}
  if(/اربط api|اربط مستشار|اربط مخ/i.test(q))
   return reply('الربط بيتم مرة واحدة يا صاحبي وبعدها بيبقى مش باين:\n• السيرفر السحابي والمستشارين: ➕ ← ☁️ السيرفر السحابي\n• المخ المحلي أو مفتاح Gemini: ➕ ← 🧠 إعدادات المخ المحلي\nالمفاتيح بتتحفظ عندك بس، ما تبعتهاش في الشات.',pair);
  if(/افصل السحابة|افصل السيرفر/.test(q)){store.set('cloud',{});return reply('فصلت السيرفر السحابي يا صاحبي.',pair);}
