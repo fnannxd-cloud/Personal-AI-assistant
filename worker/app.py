@@ -344,16 +344,110 @@ PROFILE_DIR.mkdir(parents=True, exist_ok=True)
 PROFILE_PERSISTENT = bool(os.environ.get("EMPLOYEE_PROFILE_DIR"))
 
 
+CHALLENGE_MARKERS = (
+    "cloudflare", "verifying...", "verifying…", "just a moment",
+    "checking your browser", "we'll have you designing again soon",
+    "we’ll have you designing again soon", "ray id", "rayid",
+    "attention required", "sorry, you have been blocked",
+    "verify you are human", "are you a robot", "i'm not a robot",
+    "captcha", "turnstile", "challenge-platform",
+    "enable javascript and cookies", "أنا لست روبوت",
+    "التحقق من أنك إنسان",
+)
+ACCOUNT_MARKERS = (
+    "log out", "logout", "sign out", "تسجيل الخروج", "حسابي",
+    "my account", "account settings", "إعدادات الحساب",
+)
+APP_SHELL_MARKERS = (
+    "create a design", "create design", "your projects", "my projects",
+    "recent designs", "templates", "create new", "dashboard",
+    "my workspace", "إنشاء تصميم", "مشاريعي", "تصميماتي", "قوالب",
+)
+
+
+def classify_page_state(body="", title="", url="", has_password=False,
+                        has_email=False, has_account_ui=False,
+                        has_app_shell=False):
+    """حالة الصفحة بصدق: تحقق/حظر، أو دخول مؤكد بدليل، أو فورم دخول، أو مجهول.
+
+    «مسجل دخوله» ما بتتقالش إلا بدليل إيجابي: واجهة حساب/خروج،
+    أو هيكل التطبيق نفسه من غير فورم دخول. غياب فورم الباسورد لوحده
+    مش دليل (صفحة Cloudflare ما فيهاش باسورد برضه)."""
+    text = f"{title}\n{body}".lower()
+    if any(k in text for k in CHALLENGE_MARKERS):
+        return "blocked_challenge"
+    if has_password:
+        return "login_form"
+    if has_account_ui or any(k in text for k in ACCOUNT_MARKERS):
+        return "logged_in"
+    if (has_app_shell or any(k in text for k in APP_SHELL_MARKERS)) \
+            and not has_email:
+        return "logged_in"
+    return "unknown"
+
+
+def _page_state(page):
+    """يقرا أدلة الصفحة الحالية ويصنفها، من غير أي تفاعل مع التحقق."""
+    try:
+        body = page.inner_text("body")[:8000]
+    except Exception:
+        body = ""
+    def _visible(sel):
+        try:
+            loc = page.locator(sel).first
+            return bool(loc.count() and loc.is_visible())
+        except Exception:
+            return False
+    account_ui = _visible(
+        "[aria-label*='account' i], [aria-label*='profile' i], "
+        "[data-testid*='avatar' i], img[alt*='avatar' i], "
+        "button[aria-label*='حساب'], a[href*='/logout'], "
+        "a[href*='signout'], a[href*='sign-out']")
+    app_shell = _visible(
+        "a[href*='/projects'], a[href*='/templates'], "
+        "[data-testid*='create' i], nav[aria-label*='main' i]")
+    return classify_page_state(
+        body, page.title() if page else "", getattr(page, "url", ""),
+        has_password=_visible("input[type='password']"),
+        has_email=_visible("input[type='email'], input[name*='email' i]"),
+        has_account_ui=account_ui, has_app_shell=app_shell)
+
+
+def _wait_challenge(page, log, seconds=25):
+    """يستنى تحقق الموقع يخلص لوحده بشكل مشروع ويعيد الفحص.
+
+    من غير أي حيل تخطي: ما بندوسش على مربع تحقق ولا بنزوّر بصمة.
+    لو التحقق ما خلصش، الحالة تفضل blocked_challenge بصدق."""
+    state = _page_state(page)
+    if state != "blocked_challenge":
+        return state
+    log.append("الموقع عارض صفحة تحقق (Cloudflare) — هستنى يخلص لوحده "
+               "وأعيد الفحص، من غير أي تخطي")
+    waited = 0
+    while waited < seconds:
+        page.wait_for_timeout(2500)
+        waited += 2.5
+        state = _page_state(page)
+        if state != "blocked_challenge":
+            log.append("صفحة التحقق خلصت، كملت فحص حالة الدخول")
+            return state
+    log.append("لسه واقف عند صفحة تحقق الموقع (Cloudflare) — الموظف "
+               "مش مسجل دخوله، ودي مش خطوة أقدر أتخطاها")
+    return "blocked_challenge"
+
+
 def _employee_login(page, log):
     """تسجيل دخول الموظف بحساب العمل من متغيرات سرية على حساب المستخدم.
     بيقف عند CAPTCHA/تحقق بخطوتين، وكلمة السر عمرها ما بتتكتب في اللوج."""
     email = os.environ.get("EMPLOYEE_EMAIL", "").strip()
     password = os.environ.get("EMPLOYEE_PASSWORD", "")
-    body = page.inner_text("body")[:6000].lower()
-    if any(k in body for k in ("captcha", "verify you are human",
-                               "i'm not a robot", "أنا لست روبوت")):
-        log.append("وقفت: الموقع طالب تحقق CAPTCHA — دي خطوة الإنسان يا صاحبي")
-        return "paused_captcha"
+    state = _wait_challenge(page, log)
+    if state == "blocked_challenge":
+        return "blocked_challenge"
+    if state == "logged_in":
+        log.append("الموظف مسجل دخوله أصلًا (فيه دليل حساب/تطبيق في الصفحة)، "
+                   "والجلسة محفوظة في البروفايل الدائم")
+        return "logged_in"
     if not email or not password:
         log.append("حساب الموظف مش مظبوط على جهاز الكلود: حط EMPLOYEE_EMAIL "
                    "وEMPLOYEE_PASSWORD في المتغيرات السرية على حسابك، "
@@ -386,15 +480,22 @@ def _employee_login(page, log):
         log.append(f"وقفت في تسجيل دخول الموظف: {str(e)[:160]}")
         return "paused_login_or_captcha"
     body = page.inner_text("body")[:6000].lower()
-    if any(k in body for k in ("captcha", "verify you are human",
-                               "two-factor", "verification code",
+    if any(k in body for k in ("two-factor", "verification code",
                                "رمز التحقق", "التحقق بخطوتين")):
-        log.append("وقفت: الموقع طالب تحقق إضافي (رمز/CAPTCHA) — كمله إنت يا صاحبي")
+        log.append("وقفت: الموقع طالب تحقق إضافي (رمز) — كمله إنت يا صاحبي")
         return "paused_captcha"
-    if page.locator("input[type='password']").count():
+    state = _wait_challenge(page, log)
+    if state == "blocked_challenge":
+        return "blocked_challenge"
+    if state == "login_form":
         log.append("لسه في صفحة الدخول: يمكن البيانات غلط أو الموقع طالب خطوة زيادة")
         return "paused_login_or_captcha"
-    log.append("الموظف سجل دخوله بحساب العمل، والجلسة اتحفظت في البروفايل الدائم")
+    if state != "logged_in":
+        log.append("ما لقيتش دليل أكيد إن الموظف سجل دخوله (لا واجهة حساب "
+                   "ولا هيكل التطبيق)، فمش هقول إنه مسجل — بص على الصورة")
+        return "unknown_not_confirmed"
+    log.append("الموظف سجل دخوله بحساب العمل (اتأكدت من واجهة الحساب/التطبيق)، "
+               "والجلسة اتحفظت في البروفايل الدائم")
     return "logged_in"
 
 
@@ -507,7 +608,14 @@ def _browser_task_run(req, log, status, session_status, sync_playwright):
             page = context.new_page()
         page.goto(req.url, timeout=60000)
         log.append(f"فتحت {req.url}")
-        if req.employee_login:
+        page.wait_for_timeout(1500)
+        state = _wait_challenge(page, log)
+        if state == "blocked_challenge":
+            session_status = "blocked_challenge"
+            status = "blocked_challenge"
+        elif state == "logged_in":
+            session_status = "logged_in"
+        if req.employee_login and status == "done":
             if not req.approved:
                 raise HTTPException(
                     403, "تسجيل دخول الموظف محتاج موافقتك الصريحة الأول يا صاحبي")
@@ -536,12 +644,18 @@ def _browser_task_run(req, log, status, session_status, sync_playwright):
                 log.append(f"وقفت عند {act}: {str(e)[:200]}")
                 status = "paused"
                 break
-            body = page.inner_text("body")[:4000].lower()
-            if any(k in body for k in ("captcha", "verify you are human",
-                                       "تسجيل الدخول", "sign in to continue")):
-                status = "paused_login_or_captcha"
-                log.append("وقفت: الصفحة طالبة تسجيل دخول أو تحقق — دي خطوتك إنت يا صاحبي")
+            state = _wait_challenge(page, log)
+            if state == "blocked_challenge":
+                status = session_status = "blocked_challenge"
                 break
+            if state == "login_form":
+                status = "paused_login_or_captcha"
+                if session_status == "logged_in":
+                    session_status = "unknown_not_confirmed"
+                log.append("وقفت: الصفحة طالبة تسجيل دخول — دي خطوتك إنت يا صاحبي")
+                break
+            if state == "logged_in":
+                session_status = "logged_in"
         text = page.inner_text("body")[:8000]
         shot = base64.b64encode(page.screenshot()).decode()
         title = page.title()

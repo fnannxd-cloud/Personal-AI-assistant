@@ -468,6 +468,13 @@ function saveEmployeeIdentity(email){
   cloudCall('saveEmployee',{employee:{email:rec.email,sessions:rec.sessions||{}}})
    .then(r=>{if(!r)cloudCall('remember',{text:'هوية الموظف: '+rec.email+' (إيميل بس، من غير كلمة سر)'});});
  return rec;}
+function sessionStatusAr(s){
+ if(s==='logged_in')return 'مسجل دخوله';
+ if(s==='blocked_challenge'||s==='challenge'||s==='blocked')
+  return 'محظور عند تحقق الموقع (Cloudflare) — مش مسجل دخوله';
+ if(s==='paused_captcha')return 'وقف عند تحقق إضافي — مش مسجل دخوله لسه';
+ if(s==='paused_login_or_captcha')return 'وقف عند صفحة الدخول — مش مسجل دخوله لسه';
+ return 'مش متأكد من تسجيل الدخول — ما فيش دليل أكيد';}
 function setEmployeeSession(host,site,status){
  const rec=employeeIdentity();if(!rec)return;
  rec.sessions=rec.sessions||{};
@@ -736,7 +743,7 @@ async function designReply(q,pair){
      ['https://www.canva.com/',JSON.stringify([{action:'wait',ms:1500}]),true,
       emp?emp.email:'',!!emp],180000)).json;
     if(emp)setEmployeeSession('canva.com','Canva',
-     res.session_status==='logged_in'?'مسجل دخوله':'وقف عند الدخول أو التحقق');
+     sessionStatusAr(res.session_status));
     canvaNote='فتحت Canva على متصفح الموظف في جهاز الكلود يا صاحبي ('+res.status+'):\n'+(res.log||[]).join('\n')+
      (emp?'\nالموظف بيستخدم حساب عمله '+emp.email+' وبروفايله الدائم، فجلسته بتفضل محفوظة.'
          :'\nلسه ما جهزناش هوية الموظف: قولي «اعمل حساب الموظف» وأقولك الخطوات، والتصميم اللي فوق جاهز ومش واقف عليها.');}
@@ -1673,12 +1680,12 @@ async function process(q,pair,p){
    const res=(await workerTool('browser_task',
     [url,steps,true,j.employeeEmail||'',!!j.employeeLogin],180000)).json;
    if(j.employeeLogin)setEmployeeSession(siteHost(url),j.site||siteHost(url),
-    res.session_status==='logged_in'?'مسجل دخوله':'وقف عند الدخول أو التحقق');
+    sessionStatusAr(res.session_status));
    j.status=res.status;store.set('browserJobs',jobs);
    const wrap=document.createElement('div');
    if(res.screenshot_b64){const img=document.createElement('img');img.className='prev';
     img.src='data:image/png;base64,'+res.screenshot_b64;wrap.appendChild(img);}
-   const sessionLine='\nحالة الجلسة: '+(res.session_status==='logged_in'?'مسجل دخوله ✅ الجلسة محفوظة في بروفايل الموظف على جهاز الكلود.':'وقف عند الدخول أو التحقق ⏸️ — دي خطوة محتاجاك إنت (CAPTCHA أو رمز تحقق)، وبعدها قولي «وافق على مهمة المتصفح» أكمل.');
+   const sessionLine='\nحالة الجلسة: '+sessionStatusAr(res.session_status)+(res.session_status==='logged_in'?' ✅ الجلسة محفوظة في بروفايل الموظف على جهاز الكلود.':' ⏸️ الصورة اللي تحت دي اللي الموظف شايفها فعلًا، ومش هقول مسجل دخوله من غير دليل.');
    return {text:'نتيجة مهمة المتصفح يا صاحبي ('+res.status+'):'+sessionLine+'\n'+(res.log||[]).join('\n')+'\n'+(res.text||'').slice(0,1200),node:wrap};},pair);
   return reply('وافقت يا صاحبي، بس المهمة لسه ما اتنفذتش: '+(workerCfg()?'مفيش رابط موقع في المهمة.':'جهاز الكلود مش مربوط من ➕ ← 🖥️.')+
    '\nحالة الجلسة: لسه ما بدأتش، والمهمة محفوظة مستنية. أول ما تربط جهاز الكلود قولي «وافق على مهمة المتصفح» وأنفذها وأقولك حالة الجلسة.',pair);}
