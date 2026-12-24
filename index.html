@@ -38,7 +38,10 @@ function pick(key,arr){let i;do{i=Math.floor(Math.random()*arr.length)}while(arr
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function scroll(){window.scrollTo(0,document.body.scrollHeight)}
 function addTools(d,pair,isBot){const t=document.createElement('div');t.className='tools';
- if(isBot){const r=document.createElement('button');r.textContent='🔄 إعادة التفكير';r.onclick=()=>reply(pick('re',['بفهم مختلف يا صاحبي: يمكن قصدك حاجة تانية، جرّب تقولي ببساطة أكتر وأنا أظبطها.','خليني أعيد التفكير يا صاحبي: لو فهمي الأول غلط، فالاحتمال التاني إنك عايز نتيجة أبسط وأسرع. قولي صح ولا لأ.','محاولة تانية يا صاحبي: هتعامل مع طلبك من زاوية مختلفة، ولو لسه مش دي، عدّل كلامك وأنا معاك.']));t.appendChild(r);}
+ if(isBot){if(pair){pair.botEl=d;const first=d.firstChild;
+   if(first&&first.nodeType===3&&first.data.trim()){pair.currentText=first.data;
+    pair.history=pair.history||[];if(!pair.history.includes(first.data))pair.history.push(first.data);}}
+  const r=document.createElement('button');r.textContent='🔄 إعادة التفكير';r.onclick=()=>rethink(d,pair||{});t.appendChild(r);}
  else{const ed=document.createElement('button');ed.textContent='✏️ تعديل';ed.onclick=()=>{inp.value=pair.q;inp.focus();};t.appendChild(ed);}
  const del=document.createElement('button');del.textContent='🗑️ مسح';del.onclick=()=>confirmDelete(pair);t.appendChild(del);d.appendChild(t);}
 function confirmDelete(pair){const keep=prompt('أمسح الرسالة وردي عليها يا صاحبي؟\nلو عايزني أفتكر حاجة معينة اكتبها هنا وأنسى الباقي، أو سيبها فاضية للمسح الكلي. كنسل = مش همسح.');
@@ -150,6 +153,9 @@ function createPending(pair,label){const d=document.createElement('div');d.class
   d.innerHTML='<span class="dots"><span></span><span></span><span></span></span> '+esc(p.label)+' 100٪<progress value="100" max="100"></progress>';scroll();
   setTimeout(()=>{if(typeof out==='string')d.textContent=out;
    else{d.textContent=(out&&out.text)||'تمام يا صاحبي.';if(out&&out.node)d.appendChild(out.node);}
+   if(p.pair){p.pair.currentText=typeof out==='string'?out:((out&&out.text)||'تمام يا صاحبي.');
+    p.pair.history=p.pair.history||[];
+    if(!p.pair.history.includes(p.pair.currentText))p.pair.history.push(p.pair.currentText);}
    addTools(d,p.pair,true);if(pair)pair.botEl=d;scroll();},180);
   if(pending===p)pending=null;if(activePending===p)activePending=null;return d;};
  pending=p;activePending=p;p.render();return p;}
@@ -533,6 +539,126 @@ function handle(q){const pair={q};pair.userEl=add(q,'me',pair);
 function logLearn(q,pair){if(store.get('learnAuto',true)===false)return;
  const log=store.get('learnLog',[]);log.push({q,at:new Date().toISOString()});
  store.set('learnLog',log.slice(-200));}
+/* ---------- إعادة التفكير: نفس الفقاعة، رد مختلف، من غير إعلان ----------
+   الدوسة بتستبدل رسالة المساعد نفسها برد تاني بأسلوب/تفسير مختلف،
+   وكل دوسة نسخة جديدة ما بتكررش اللي فات. الطلب القابل للتنفيذ
+   بيتنفذ تاني بتفسير مختلف، والمحاولات بتتسجل في التعلم في صمت. */
+function pickDifferent(pool,pair){pair.history=pair.history||[];
+ let avail=pool.filter(x=>!pair.history.includes(x));
+ if(!avail.length){pair.history=pair.currentText?[pair.currentText]:[];
+  avail=pool.filter(x=>!pair.history.includes(x));}
+ if(!avail.length)return pool[0];
+ return avail[Math.floor(Math.random()*avail.length)];}
+function makeInlinePending(d,pair,label){
+ const p={el:d,pair:pair||{},label:label||'بيجهّز الرد…',pct:5,cancelled:false,controller:null,finished:false};
+ p.render=()=>{if(p.finished||p.cancelled)return;
+  d.innerHTML='<span class="dots"><span></span><span></span><span></span></span> '+esc(p.label)+' '+Math.round(p.pct)+'٪<progress value="'+p.pct+'" max="100"></progress>';
+  scroll();};
+ p.set=(pct,label)=>{if(label)p.label=label;p.pct=Math.max(p.pct,Math.min(99,pct));p.render();};
+ p.timer=setInterval(()=>{if(p.pct<90){p.pct+=(90-p.pct)*0.08;p.render();}},400);
+ p.finish=(out)=>{if(p.cancelled||p.finished)return d;p.finished=true;clearInterval(p.timer);
+  let text=typeof out==='string'?out:((out&&out.text)||'تمام يا صاحبي.');
+  const node=(out&&typeof out==='object')?out.node:null;
+  /* لو التنفيذ رجّع نفس النص بالحرف، غيّر أسلوب الرد نفسه */
+  pair.history=pair.history||[];
+  if(pair.history.includes(text)){
+   const closings=['قولي رأيك يا صاحبي.','لو عايز أي تعديل قولي وأنا أظبطه على طول.',
+    'شوف كده وقولي وصلت للي في بالك ولا لأ.','أي تغيير في بالك أنا جاهز يا صاحبي.',
+    'جرّبها وقولي لو محتاج حاجة تانية.'];
+   for(let i=0;i<closings.length;i++){
+    const cand=text.replace(/\s+$/,'')+'\n'+closings[((pair.attempts||1)-1+i)%closings.length];
+    if(!pair.history.includes(cand)){text=cand;break;}}}
+  d.innerHTML='<span class="dots"><span></span><span></span><span></span></span> '+esc(p.label)+' 100٪<progress value="100" max="100"></progress>';scroll();
+  setTimeout(()=>{d.textContent=text;if(node)d.appendChild(node);
+   pair.currentText=text;if(!pair.history.includes(text))pair.history.push(text);
+   pair.botEl=d;addTools(d,pair,true);pair.rethinking=false;scroll();
+   if(store.get('learnAuto',true)!==false){
+    const log=store.get('learnLog',[]);
+    log.push({q:pair.q||'',rethink:pair.attempts||1,prev:pair.prevText||'',answer:text,at:new Date().toISOString()});
+    store.set('learnLog',log.slice(-200));}},180);
+  if(pending===p)pending=null;if(activePending===p)activePending=null;return d;};
+ pending=p;activePending=p;p.render();return p;}
+async function alternativeReply(q,pair,p){
+ const n=normQ(q),now=new Date();
+ /* ردود بسيطة: نسخ مختلفة فعلًا كل دوسة */
+ if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return pickDifferent([
+  'أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.',
+  'الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟',
+  'تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟',
+  'بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟',
+  'أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.',
+  'زي الفل يا صاحبي، يومك عامل إيه؟ أنا سامعك.',
+  'الحمد لله، كل حاجة تمام. إنت طمني عليك يا صاحبي.',
+  'أنا كويس يا صاحبي، جاهز نشتغل. تحب نبدأ بإيه؟'],pair);
+ if(/^(الو|ألو|هلا|اهلا|أهلا|هاي|hi|hello)[\s؟?!\.]*$/i.test(q.trim()))return pickDifferent([
+  'أيوه يا صاحبي، سامعك. قولي عايز إيه؟','ألو يا صاحبي، أنا معاك. محتاج إيه؟',
+  'هلا يا صاحبي، قولّي أعملك إيه؟','سامعك يا صاحبي، اتفضل قول طلبك.',
+  'معاك على طول يا صاحبي، إيه اللي محتاجه؟'],pair);
+ if(/^شكرا|متشكر|تسلم/.test(q.trim()))return pickDifferent([
+  'العفو يا صاحبي، ده واجبي.','حبيبي يا صاحبي، أي وقت.','تسلم إنت يا صاحبي.',
+  'ما فيش شكر بين الصحاب يا صاحبي.','على راسي يا صاحبي، قولي لو محتاج حاجة تانية.'],pair);
+ if(/الساعه كام|الساعة كام|الوقت كام|كام الساعة/.test(q)){
+  const t=now.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});
+  return pickDifferent(['الساعة '+t+' يا صاحبي.','دلوقتي '+t+' يا صاحبي.',
+   'إحنا في '+t+' يا صاحبي.','الوقت حاليًا '+t+' يا صاحبي.'],pair);}
+ if(/النهارده ايه|النهاردة ايه|تاريخ النهارده|تاريخ النهاردة|اليوم ايه|كام في الشهر/.test(q)){
+  const t=now.toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  return pickDifferent(['النهاردة '+t+' يا صاحبي.','إحنا النهاردة '+t+' يا صاحبي.',
+   'تاريخ النهاردة '+t+' يا صاحبي.'],pair);}
+ if(/مين انت|إنت مين|انت مين/.test(q))return pickDifferent([
+  'أنا مساعدك الشخصي يا صاحبي، صاحبك اللي بينفذ لك الشغل من الشات ده: ملفات وصور وصوت وبحث وتدريب وجدولة.',
+  'أنا صاحبك المساعد يا صاحبي، بتقولي عايز إيه وأنا أنفذ في الخلفية: ملف، صورة، صوت، بحث، أو جدولة.',
+  'مساعدك الشخصي يا صاحبي، شغلتي أخلص لك الطلبات من مكان واحد ومن غير لف كتير.'],pair);
+ const calc=q.match(/^(?:احسب\s*)?([\d\s+\-*/().%]+)=?\s*$/);
+ if(calc&&/[+\-*/]/.test(calc[1])){try{const v=Function('return ('+calc[1].replace(/%/g,'/100')+')')();
+   if(isFinite(v))return pickDifferent(['الناتج '+v+' يا صاحبي.','تساوي '+v+' يا صاحبي.',
+    'الحساب يطلع '+v+' يا صاحبي.'],pair);}catch(e){}}
+ const det=classifyIntent(q);
+ /* أفعال ما ينفعش تتكرر (حفظ/مهمة/جدولة): نفس التنفيذ، تأكيد بأسلوب تاني */
+ const sideEffect=['remember','tasks','reminder','training','schedule'];
+ if(sideEffect.includes(det.intent)&&det.score>=3)return pickDifferent([
+  'تمام يا صاحبي، اتسجلت عندي.','حاضر يا صاحبي، بقت محفوظة.',
+  'اتظبطت يا صاحبي، ما تقلقش.','خلاص يا صاحبي، دي بقت في حسابي.'],pair);
+ /* طلب قابل للتنفيذ: نفّذ تاني، وبالتفسير التاني لو موجود */
+ const safe=['bg','enhance','word','excel','ppt','pdf','table','voiceover','transcribe','montage','search','realestate'];
+ if(safe.includes(det.intent)&&(det.confident||det.score>=3)){
+  const alt=(det.ranked||[]).find(x=>x.id!==det.intent&&safe.includes(x.id)&&x.score>=2.5);
+  const useAlt=alt&&(pair.attempts%2===1);
+  const intent=useAlt?alt.id:det.intent;
+  let q2=q;
+  if(intent==='voiceover')q2=q+((pair.attempts%2===1)?' أبطأ':' أسرع');
+  const done=await executeIntent(intent,q2,pair);
+  if(done)return null; /* التنفيذ نفسه استبدل الفقاعة */
+ }
+ /* سؤال/كلام عام: المستشار يكتب رد مختلف تمامًا من غير كلام عن المحاولة */
+ if(advisorConnected()&&!/"[^"]+"/.test(q)){
+  const prompt='صاحبك قال: «'+q+'»\nوإنت رديت عليه قبل كده بـ: «'+(pair.prevText||'')+'»\nاكتب رد جديد مختلف تمامًا في الأسلوب والتفسير، على قد كلامه، من غير ما تذكر إنك بترد من جديد. الرد الجديد بس.';
+  const t=await advisorText(prompt);
+  if(t&&tidyReply(t,q)!==pair.prevText)return tidyReply(t,q);}
+ if(/بتعرف تعمل ايه|تعرف تعمل ايه|بتعمل ايه|قدراتك|مساعدة/.test(q))return pickDifferent([
+  'أقدر يا صاحبي أعمل ملفات ورد وإكسيل وبوربوينت، أعدّل صور وأغير خلفيتها، أسجل تعليق صوتي، أبحث، أجدول شغل، وأتعلم منك بـ«اتدرب».',
+  'شغلتي يا صاحبي أنفذ من الشات: ملفات بتنزيل مباشر، صور وصوت وفيديو، بحث وجدولة ومهام وذاكرة، وكل ده في الخلفية.',
+  'قولي الطلب بس يا صاحبي: ملف، صورة، تعليق صوتي، تفريغ فيديو، بحث، أو مهمة مجدولة، وأنا أخلصه وأرجعه لك هنا.'],pair);
+ if(/شارت|تحليل فني|دهب|ذهب|بيتكوين|عملات رقمية/.test(q))return pickDifferent([
+  'بص يا صاحبي: حدد الاتجاه من الإطار الأكبر، وارسم أقرب دعم ومقاومة، وما تدخلش غير بتأكيد كسر أو ارتداد، ومخاطرتك ١-٢٪ بالكتير.\n⚠️ تحليل تعليمي مش نصيحة مالية.',
+  'القراءة الأبسط يا صاحبي: قمم وقيعان صاعدة يعني اتجاه صاعد والعكس، والسعر عند المقاومة يا يكسر بثبات يا يرتد، فاستنى التأكيد قبل أي قرار.\n⚠️ تحليل تعليمي مش نصيحة مالية.'],pair);
+ return pickDifferent([
+  'تمام يا صاحبي، فهمت عليك: '+q+'\nقولي تحب أنفذها إزاي بالظبط وأنا أبدأ.',
+  'وصلت يا صاحبي: '+q+'\nلو قصدك تنفيذ، قولي نوع النتيجة اللي عايزها: ملف ولا صورة ولا صوت ولا بحث.',
+  'حاضر يا صاحبي، «'+q+'» دي عندي. زوّدني بتفصيلة واحدة وأخلصها لك.',
+  'ماشي يا صاحبي، خليني أظبط لك «'+q+'». تحب النتيجة تبقى إيه؟'],pair);}
+async function rethink(d,pair){
+ if(!pair||pair.rethinking)return;
+ pair.rethinking=true;pair.attempts=(pair.attempts||0)+1;
+ pair.history=pair.history||[];
+ const first=d.firstChild;
+ pair.prevText=pair.currentText||((first&&first.nodeType===3)?first.data:'');
+ if(pair.prevText&&!pair.history.includes(pair.prevText))pair.history.push(pair.prevText);
+ const p=makeInlinePending(d,pair,guessLabel(pair.q||''));
+ try{const alt=await alternativeReply(pair.q||'',pair,p);
+  if(alt!==null&&alt!==undefined&&!p.finished)p.finish(alt);
+  else if(!p.finished)p.finish(pair.prevText||'تمام يا صاحبي.');}
+ catch(e){if(!p.finished)p.finish('تمام يا صاحبي، قولي طلبك بطريقة تانية وأنا أنفذه على طول.');}}
 /* تنفيذ النية المفهومة مهما كانت اللهجة/الإملاء — من غير رد عام لطلب قابل للتنفيذ */
 async function executeIntent(intent,q,pair){
  const n=normQ(q);
