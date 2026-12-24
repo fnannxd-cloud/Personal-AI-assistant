@@ -72,9 +72,9 @@ function loadChat() {
   vm.createContext(ctx);
   const names = ['normQ', 'userInterests', 'interestsReply',
     'sanitizePlanClient', 'geminiPlan', 'planText', 'mcpWorker',
-    'mcpNeedWorker', 'mcpLocalList', 'mcpRememberLocal', 'mcpKeyFrom',
+    'noOfficialMcpReply', 'mcpNeedWorker', 'mcpLocalList', 'mcpRememberLocal', 'mcpKeyFrom',
     'mcpCommand'];
-  const consts = html.match(/const EMPLOYEE_CONSTITUTION=\[[\s\S]*?\];/)[0]
+  const consts = html.match(/const NO_MCP_SERVICES=\[[\s\S]*?\];/)[0] + '\n' + html.match(/const EMPLOYEE_CONSTITUTION=\[[\s\S]*?\];/)[0]
     + '\n' + html.match(/const MCP_CATALOG=\[[\s\S]*?\]\s*\.map\([^;]*;/)[0]
     + '\n' + html.match(/const MCP_ALIASES=\{[^}]*\};/)[0];
   vm.runInContext(consts + '\n' + names.map(n => extractFn(html, n)).join('\n'), ctx);
@@ -175,13 +175,21 @@ function loadChat() {
   }
   console.log('PASS mcp: plain connect phrases route to official MCP');
 }
-// ١١) موقع/متصفح صراحة أو خدمة بلا MCP = يقع لموصلات المواقع (null هنا)
+// ١١) الربط MCP رسمي فقط: موقع/متصفح لخدمة كتالوج = رسمي، وبلا MCP = رد صريح
 {
-  const { ctx } = loadChat();
-  assert.equal(ctx.mcpCommand('اربط موقع كانفا', null), null);
-  assert.equal(ctx.mcpCommand('اربط كانفا على المتصفح', null), null);
-  assert.equal(ctx.mcpCommand('اربط فيسبوك', null), null);
-  assert.equal(ctx.mcpCommand('اربط انستجرام', null), null);
-  console.log('PASS mcp: explicit website/browser or no-MCP falls through');
+  for (const phrase of ['اربط موقع كانفا', 'اربط كانفا على المتصفح']) {
+    const { ctx, data, calls } = loadChat();
+    const r = await ctx.mcpCommand(phrase, null);
+    assert.ok(r && r.text.includes('موافقة'), phrase);
+    assert.equal(data.mcpPendingConnect.key, 'canva', phrase);
+    assert.equal(calls[0].args[0], 'connect_start', phrase);
+  }
+  for (const phrase of ['اربط فيسبوك', 'اربط انستجرام', 'اربط يوتيوب', 'اربط موقع https://example.com']) {
+    const { ctx, calls } = loadChat();
+    const r = ctx.mcpCommand(phrase, null);
+    assert.ok(r && r.includes('مالهاش موصّل MCP رسمي') && r.includes('مهمة متصفح موظف'), phrase);
+    assert.equal(calls.length, 0, phrase); // ما فتحش موقع كموصّل
+  }
+  console.log('PASS mcp: official-only connect, no-MCP explicit reply');
 }
 console.log('ALL MCP FIXTURES PASS');

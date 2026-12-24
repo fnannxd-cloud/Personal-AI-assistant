@@ -27,7 +27,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 #attachHint{max-width:820px;margin:0 auto 6px;font-size:14px;color:#0b6e5d;display:none}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mMcp">🔌 موصلات MCP رسمية</button><button id="mYouTubeChannel">📺 قناة يوتيوب</button><button id="mEmployee">🧑‍💼 هوية الموظف</button><button id="mN8n">🔀 n8n أتمتة</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mMcp">🔌 موصلات MCP رسمية</button><button id="mYouTubeChannel">📺 قناة يوتيوب</button><button id="mEmployee">🧑‍💼 هوية الموظف</button><button id="mN8n">🔀 n8n أتمتة</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -363,96 +363,53 @@ async function replyLearned(entry,q,pair){
  return null;}
 
 
-/* ---------- الأخطبوط: أذرع أدوات معلنة + موصلات مواقع + مستشار أولًا ----------
+/* ---------- الأخطبوط: أذرع أدوات معلنة + موصّل MCP الرسمي فقط + مستشار أولًا ----------
    المساعد جسمه أدوات (أوفيس/صور/فيديو/صوت/بحث/مواقع/عقارات/جدولة)،
    والمستشار Gemini مربوط مكانه: أي شك أو فشل أو قالب عام يرجع له
    يخطط وينفذ المحتوى، والمساعد ينفذ الأداة ويسجل إزاي اتعملت. */
 function toolArms(){
  const cloud=!!store.get('cloud',{}).url,worker=!!workerCfg(),advisor=advisorConnected();
- const sites=connectorList().filter(c=>c.status==='مربوط').length;
  return [
   {id:'office',name:'📄 ذراع الأوفيس',status:'جاهز',detail:'ورد/إكسيل/بوربوينت/PDF: أنماط وفهرس وهيدر وفوتر وإطار وألوان، جداول وفلاتر ومعادلات وتنسيق شرطي، عروض بثيم وجدول ورسم وملاحظات'},
   {id:'images',name:'🖼️ ذراع الصور',status:worker?'مربوط بجهاز الكلود':'جاهز محليًا',detail:'تحسين جودة، تغيير خلفية بقص دقيق، قص وكتابة على الصورة'},
   {id:'video',name:'🎬 ذراع الفيديو والمونتاج',status:worker?'مربوط بجهاز الكلود':'يحتاج جهاز الكلود',detail:'تفريغ كامل بالتوقيتات، قص وتجميع ونص وترجمة، تحليل رابط فيديو'},
   {id:'audio',name:'🎙️ ذراع الصوت',status:worker?'مربوط بجهاز الكلود':'جاهز بصوت المتصفح',detail:'تعليق صوتي عربي، تسجيل ريكورد، تعلم النطق واللهجة'},
   {id:'search',name:'🔎 ذراع البحث',status:'جاهز',detail:'بحث وأخبار وأسعار وطقس لحظيًا بالمصدر، والوقت والتاريخ من النت'},
-  {id:'sites',name:'🔗 ذراع المواقع',status:sites?('مربوط '+sites+' موقع'):'جاهز للربط',detail:'موظف متصفح بحساب عمل خاص بيه وبروفايل دائم على جهاز الكلود يسجل دخوله في المواقع (Canva وغيره) بموافقتك، ويقف عند CAPTCHA والتحقق، والنشر والدفع بموافقة صريحة'},
-  {id:'mcp',name:'🔌 ذراع موصلات MCP الرسمية',status:worker?'جاهز للربط من الشات':'يحتاج جهاز الكلود',detail:'أي موقع عنده خادم MCP رسمي يتوصل برابطه من الشات (Canva مدمج)، اكتشاف OAuth/DCR وPKCE، أدوات ونداء بموافقة صريحة، والتوكن في أسرار الجهاز مش الشات. لو الموقع ما عندوش MCP رسمي البديل موظف المتصفح'},
+  {id:'employee',name:'🧑‍💼 ذراع موظف المتصفح',status:worker?'جاهز على جهاز الكلود':'يحتاج جهاز الكلود',detail:'مهمة متصفح بحساب عمل وبروفايل دائم بموافقتك للخدمات اللي مالهااش موصّل MCP رسمي، ويقف عند CAPTCHA والتحقق، والنشر والدفع بموافقة صريحة. الربط نفسه موصّل MCP الرسمي فقط'},
+  {id:'mcp',name:'🔌 ذراع موصلات MCP الرسمية',status:worker?'جاهز للربط من الشات':'يحتاج جهاز الكلود',detail:'الربط الوحيد: أي خدمة عندها خادم MCP رسمي تتوصل برابطه من الشات (Canva وZapier وكتالوج ٣٦)، اكتشاف OAuth/DCR وPKCE، أدوات ونداء بموافقة صريحة، والتوكن في أسرار الجهاز مش الشات. خدمة بلا MCP رسمي مالهاش ربط، بديلها مهمة متصفح موظف أو API مخصص'},
   {id:'realestate',name:'🏢 ذراع العقارات',status:store.get('reData','')?'مربوط بداتا إعلانات':'جاهز',detail:'فرز وترتيب إعلانات، كتابة إعلان، استشارة قانونية عامة'},
   {id:'schedule',name:'⏰ ذراع الجدولة',status:cloud?'مربوط بالسيرفر السحابي':'يحتاج السيرفر السحابي',detail:'شغل مجدول يتنفذ في معاده حتى والجهاز مقفول'},
   {id:'n8n',name:'🔀 ذراع أتمتة n8n',status:n8nCfg()?'مربوط':'جاهز للربط',detail:'سير عمل أتمتة يشتغل من الشات بـ«شغّل سير عمل n8n» ويرجع النتيجة هنا، وداخل منظومة الإيقاظ المتبادلة'},
   {id:'advisor',name:'🧠 المستشار',status:advisor?'مربوط':'مش مربوط',detail:'Gemini العقل الكلي والكامل للموظف: يخطط كل مهمة متصفح/موصل/أتمتة بخطوات وقيود مكتوبة واهتماماتك، والموظف ينفّذ بس. التعلم المحلي ذاكرة مساعدة للعقل مش عقل بديل'}];}
 function armsText(){return toolArms().map(a=>a.name+' — '+a.status+': '+a.detail).join('\n');}
 
-/* موصلات المواقع: المستخدم يسجل دخوله بنفسه في تبويب جديد،
-   ما بنطلبش ولا بنحفظ كلمات سر أبدًا، والحالة والصلاحيات بس اللي بتتحفظ */
+/* الربط موصّل MCP الرسمي فقط — مفيش موصلات مواقع.
+   القائمة دي أسماء مواقع لمهام متصفح الموظف وتسجيل دخوله بس، مش ربط. */
 const BLOCKED_SITE_HOSTS=['chatgpt.com','chat.openai.com','gemini.google.com','aistudio.google.com','web.whatsapp.com','claude.ai'];
-const SITE_PRESETS=[
+const EMPLOYEE_SITES=[
  {name:'Canva',aliases:['كانفا','canva','كانفه'],url:'https://www.canva.com/'},
  {name:'Google Drive',aliases:['جوجل درايف','google drive','درايف'],url:'https://drive.google.com/'},
  {name:'YouTube',aliases:['يوتيوب','youtube'],url:'https://www.youtube.com/'},
  {name:'Notion',aliases:['نوشن','notion'],url:'https://www.notion.so/'},
  {name:'Facebook',aliases:['فيسبوك','facebook'],url:'https://www.facebook.com/'},
  {name:'Instagram',aliases:['انستجرام','انستغرام','instagram'],url:'https://www.instagram.com/'}];
-function connectorList(){return store.get('connectors',[]);}
 function siteHost(url){try{return new URL(url).hostname.replace(/^www\./,'');}catch(e){return '';}}
 function isBlockedSite(url){const h=siteHost(url);
  return BLOCKED_SITE_HOSTS.some(b=>h===b||h.endsWith('.'+b));}
-function saveConnector(rec){
- const list=connectorList();const i=list.findIndex(c=>c.host===rec.host);
- if(i>=0)list[i]=Object.assign({},list[i],rec);else list.push(rec);
- store.set('connectors',list);
- if(store.get('cloud',{}).url)
-  cloudCall('saveConnector',{connector:rec}).then(r=>{
-   if(!r)cloudCall('remember',{text:'موصل موقع: '+rec.name+' '+rec.url+' الحالة: '+rec.status+' الصلاحيات: '+(rec.permissions||[]).join('، ')});
-  });
- return rec;}
-function parseConnectRequest(q){
+const NO_MCP_SERVICES=[
+ {name:'Facebook',aliases:['فيسبوك','facebook']},
+ {name:'Instagram',aliases:['انستجرام','انستغرام','instagram']},
+ {name:'YouTube',aliases:['يوتيوب','youtube'],api:'YouTube Data API من ➕ ← 📺 قناة يوتيوب'},
+ {name:'TikTok',aliases:['تيك توك','تيكتوك','tiktok']},
+ {name:'WhatsApp',aliases:['واتساب','whatsapp']}];
+function noOfficialMcpReply(q,pair){
  const n=normQ(q);
- if(!/(اربط|اربطني|وصلني|وصل|ربط|connect)/.test(n))return null;
- if(/اربط api|اربط مستشار|اربط مخ|اربط السيرفر|اربط جهاز/.test(n))return null;
- const urlM=q.match(/https?:\/\/[^\s]+/);
- const preset=SITE_PRESETS.find(p=>p.aliases.some(a=>n.includes(normQ(a))));
- if(!urlM&&!preset&&!/موقع|سايت|site/.test(n))return null;
- let url=urlM?urlM[0].replace(/[،.]+$/,''):(preset?preset.url:'');
- let name=preset?preset.name:'';
- if(url&&!name)name=siteHost(url);
- if(!url){ /* اسم موقع مكتوب من غير رابط معروف */
-  const m=n.match(/(?:موقع|سايت)\s+([^\s]+(?:\s+[^\s]+)?)/);
-  name=m?m[1].trim():'';}
- const full=/صلاحيات كامله|صلاحيه كامله|كل الصلاحيات|استخدمه بالكامل/.test(n);
- return {name,url,permissions:full
-  ?['فتح وقراءة','بحث','تعبئة نماذج','إرسال/نشر/دفع/مسح بموافقة صريحة كل مرة']
-  :['فتح وقراءة','بحث','تعبئة نماذج بموافقة','إرسال/نشر/دفع/مسح بموافقة صريحة']};}
-function connectSite(q,pair){
- const req=parseConnectRequest(q);if(!req)return null;
- if(!req.url)return reply('تمام يا صاحبي، ابعتلي رابط الموقع نفسه (يبدأ بـ https) وأنا أفتح لك صفحة دخوله تدخل بنفسك، وبعدها أربطه عندي.',pair);
- if(isBlockedSite(req.url))
-  return reply('الموقع ده ما ينفعش أربطه ولا أتمته يا صاحبي، دي مواقع معمولة للإنسان يستخدمها بنفسه (ذكاء اصطناعي وواتساب الشخصي). أقدر أربط لك مواقع شغل زي Canva وغيرها، والمستشار الرسمي مربوط عندي أصلًا.',pair);
- const rec=saveConnector({name:req.name,url:req.url,host:siteHost(req.url),
-  permissions:req.permissions,status:'مستني تسجيل دخولك',
-  created:new Date().toISOString(),lastOpened:new Date().toISOString()});
- let opened=null;try{opened=window.open(req.url,'_blank','noopener');}catch(e){}
- const card=document.createElement('div');card.className='card';
- card.innerHTML='<b>🔗 '+esc(rec.name)+'</b><br>'+esc(rec.url)+'<br>الصلاحيات: '+esc(rec.permissions.join('، '))+'<br>';
- const a=document.createElement('a');a.href=req.url;a.target='_blank';a.rel='noopener';
- a.textContent='افتح صفحة الدخول وسجل بنفسك';card.appendChild(a);
- return reply({text:'فتحت لك '+rec.name+' في تبويب جديد يا صاحبي'+(opened?'':' (لو المتصفح منع الفتح دوس الزرار اللي تحت)')+
-  '.\nسجل دخولك بنفسك هناك — أنا ما بطلبش ولا بحفظ كلمة سرك أبدًا.\nأول ما تخلص ارجع قولي «تم الربط» وأعلّمه مربوط عندي، وبعدها أشتغل عليه بمهام متصفح بموافقتك، وأقف عند أي تسجيل دخول أو تحقق، والإرسال والنشر والدفع بموافقة صريحة كل مرة.',node:card},pair);}
-function connectorsReply(pair){
- const list=connectorList();
- const presetLines=SITE_PRESETS.map(p=>'• '+p.name+' — قولي «اربط مع '+p.name+'»').join('\n');
- const mine=list.length?list.map((c,i)=>(i+1)+'. '+c.name+' ('+c.url+') — '+c.status+' — الصلاحيات: '+(c.permissions||[]).join('، ')).join('\n')
-  :'لسه ما ربطتش مواقع يا صاحبي.';
- return reply('🔗 موصلات المواقع يا صاحبي:\n'+mine+
-  '\n\nجاهز للربط على طول:\n'+presetLines+
-  '\nأو ابعتلي رابط أي موقع وقولي «اربط مع الموقع ده»، أفتح لك صفحة دخوله تسجل بنفسك، وأحفظ الاتصال والصلاحيات عندي وفي السحابة. ما بحفظش كلمات سر، وبقف عند الدخول والتحقق، والإرسال والنشر والدفع بموافقتك الصريحة.',pair);}
-function markConnectorDone(q,pair){
- const list=connectorList();if(!list.length)return null;
- const n=normQ(q);
- let rec=list.find(c=>n.includes(normQ(c.name)))||list[list.length-1];
- rec=saveConnector(Object.assign({},rec,{status:'مربوط',connectedAt:new Date().toISOString()}));
- return reply('تمام يا صاحبي، '+rec.name+' بقى مربوط عندي 🔗\nدلوقتي قولي عايز أعمل إيه عليه، وأنا أجهز مهمة متصفح بخطواتها وأستنى موافقتك قبل التنفيذ، وأقف لو الموقع طلب دخول أو تحقق.',pair);}
+ const svc=NO_MCP_SERVICES.find(x=>x.aliases.some(a=>n.includes(normQ(a))));
+ const name=svc?svc.name:'الخدمة دي';
+ return reply(name+' مالهاش موصّل MCP رسمي يا صاحبي، والربط عندي موصّل MCP الرسمي فقط — مش هفتح موقع وأسميه ربط.\n'+
+  'البديل: مهمة متصفح موظف بحساب العمل وبموافقتك (قولي «سجل دخول الموظف فى '+name+'» أو «مهمة متصفح على '+name+'»)' +
+  (svc&&svc.api?'، أو API مخصص: '+svc.api:'، أو API مخصص لو الخدمة موفراه')+
+  '.\nولو عايز خدمة تتربط فعلًا قولي «كتالوج الموصلات» وأعرض ٣٦ موصل MCP رسمي + Zapier.',pair);}
 
 
 /* ---------- موصلات MCP رسمية (OAuth) ----------
@@ -719,11 +676,12 @@ function mcpCommand(q,pair){
    return {text:'🔌 موصلات MCP الرسمية يا صاحبي:\n'+lines.join('\n')+
     '\n\nضيف أي موقع عنده خادم MCP رسمي: «ضيف موصل MCP اسمه كذا رابطه https://...»، وبعدين «اربط موصل كذا» لموافقة OAuth من الموقع نفسه.'+
     '\nشرط: الموقع يكون موفّر MCP رسمي وموافق على العملاء؛ لو لا، البديل موظف المتصفح بحساب العمل.'};},pair);}
- /* أي صيغة ربط لخدمة في كتالوج MCP («اربط كانفا»/«اربط نوشن»/«اربط زابير»)
-    تروح للموصّل الرسمي الأول، وموصلات المواقع/المتصفح بس لو قال صراحة
-    موقع/متصفح أو الخدمة مالهااش MCP رسمي (فيسبوك/انستجرام/يوتيوب). */
- if(/اربط|ربط|وصل|connect/.test(n)&&!/موقع|متصفح|browser|website/.test(n)
-   &&(/mcp|موصل|رسمي/.test(n)||mcpKeyFrom(q))){
+ /* الربط موصّل MCP الرسمي فقط: أي «اربط X» لخدمة كتالوج MCP رسمي
+    حتى لو قال موقع/متصفح، وخدمة بلا MCP رسمي رد صريح من غير فتح موقع. */
+ if(/اربط|ربط|وصل|connect/.test(n)
+   &&!/اربط api|اربط مستشار|اربط مخ|اربط السيرفر|اربط جهاز|اربط n8n|قناه يوتيوب|قناة يوتيوب/.test(n)
+   &&(/mcp|موصل|رسمي/.test(n)||mcpKeyFrom(q)||NO_MCP_SERVICES.some(x=>x.aliases.some(a=>n.includes(normQ(a))))||/موقع|متصفح|browser|website/.test(n)||/https?:\/\//.test(q))){
+  if(!mcpKeyFrom(q)&&!/mcp|موصل|رسمي/.test(n))return noOfficialMcpReply(q,pair);
   const key=mcpKeyFrom(q)||'canva';
   if(!workerCfg())return mcpNeedWorker(pair);
   return taskReply('بيجهّز ربط الموصل الرسمي',['بيكتشف خادم التفويض','بيسجّل عميل MCP','بيجهّز رابط موافقة OAuth'],async()=>{
@@ -931,9 +889,7 @@ function setEmployeeSession(host,site,status){
  store.set('employee',rec);
  if(store.get('cloud',{}).url)
   cloudCall('saveEmployee',{employee:{email:rec.email,sessions:rec.sessions}});
- const conn=connectorList().find(c=>c.host===host);
- if(conn)saveConnector(Object.assign({},conn,
-  {status:status==='مسجل دخوله'?'مربوط (جلسة الموظف)':status}));}
+}
 function employeeSetupReply(pair){
  const rec=employeeIdentity();
  if(rec)return reply('🧑‍💼 هوية الموظف جاهزة يا صاحبي: '+rec.email+
@@ -964,7 +920,7 @@ function isSessionStatusQuestion(q){const n=normQ(q);
 function sessionStatusAnswers(q){
  const rec=employeeIdentity(),sessions=(rec&&rec.sessions)||{};
  const n=normQ(q);
- const preset=SITE_PRESETS.find(x=>x.aliases.some(a=>n.includes(normQ(a))));
+ const preset=EMPLOYEE_SITES.find(x=>x.aliases.some(a=>n.includes(normQ(a))));
  let host=preset?siteHost(preset.url):'';
  if(!host||!sessions[host]){
   const hosts=Object.keys(sessions);
@@ -999,7 +955,7 @@ function employeeLoginSite(q,pair){
  const n=normQ(q);
  if(!isEmployeeLoginPhrase(q))return null;
  const urlM=q.match(/https?:\/\/[^\s]+/);
- const preset=SITE_PRESETS.find(p=>p.aliases.some(a=>n.includes(normQ(a))));
+ const preset=EMPLOYEE_SITES.find(p=>p.aliases.some(a=>n.includes(normQ(a))));
  const url=urlM?urlM[0].replace(/[،.]+$/,''):(preset?preset.url:'');
  if(!url)return reply('أسجل دخول الموظف في أنهي موقع يا صاحبي؟ قولي اسمه زي كانفا أو ابعت رابطه.',pair);
  if(isBlockedSite(url))
@@ -1137,7 +1093,7 @@ const SEED_SKILLS=[
  ['فيديو ومونتاج','تفريغ كامل بالتوقيتات وذاكرة فيديو ومونتاج','Whisper + ffmpeg على جهاز الكلود','فيديو طويل بياخد وقته'],
  ['ذاكرة وجدولة','يفتكر ويجدول شغل والجهاز مقفول','localStorage + Apps Script سحابي','حدود المجاني اليومية'],
  ['تدريب من المستخدم','يتعلم من فيديو/صورة/نص/ريكورد بـ«اتدرب»','مهارات منظمة + اختبار','تصحيحك يحدّث المهارة'],
- ['موظف متصفح وموصلات','يشتغل على المواقع بموافقتك ويقف عند الدخول ويختار Chrome أو Firefox الأنسب للمهمة','Chrome وFirefox حقيقيين على جهاز الكلود، بروفايل دائم لكل واحد ومانع إعلانات uBlock Origin','لا كلمات سر، لا تجاوز تحقق، ويقول اختار متصفح إيه وليه'],
+ ['موظف متصفح وموصّل MCP الرسمي فقط','الربط موصّل MCP الرسمي فقط، وموظف المتصفح مهمات بموافقتك للخدمات بلا MCP رسمي ويقف عند الدخول ويختار Chrome أو Firefox الأنسب','Chrome وFirefox حقيقيين على جهاز الكلود، بروفايل دائم لكل واحد ومانع إعلانات uBlock Origin','لا كلمات سر، لا تجاوز تحقق، ويقول اختار متصفح إيه وليه'],
  ['عقارات','فرز إعلانات وكتابة إعلان واستشارة عامة','داتا إعلانات + مستشار','قانوني عام مش محامي'],
  ['شارت واقتصاد','اتجاه ودعم ومقاومة وسيناريوهات ومخاطرة','قالب تحليل + مستشار','تعليمي مش نصيحة مالية'],
  ['كتابة وترجمة وتلخيص','محتوى بأسلوب موحد على قد السؤال','المستشار Gemini واحتياطيه','لا حشو ولا قالب عام'],
@@ -1220,7 +1176,6 @@ async function makePoster(q){
  x.fillText(ctaLines[0]||cta,540,by+78);
  const blob=await new Promise(r=>c.toBlob(r,'image/png'));
  return {blob,headline,topic};}
-function canvaConnector(){return connectorList().find(c=>/canva/i.test(c.name)||/canva\.com/.test(c.url||''));}
 async function designReply(q,pair){
  if(workerCfg()){
   try{const st=await mcpWorker('status');
@@ -1233,12 +1188,11 @@ async function designReply(q,pair){
   const wrap=document.createElement('div');
   const prev=document.createElement('img');prev.className='prev';prev.src=URL.createObjectURL(blob);
   wrap.append(prev,downloadCard('بوستر-'+topic.replace(/\s+/g,'-')+'.png',blob));
-  const conn=canvaConnector();
   const steps=['أفتح Canva على جهاز الكلود','أختار قالب بوستر مناسب','أحط العنوان «'+headline+'» والنص والألوان','أصدّر PNG وأرجّعه هنا'];
   const jobs=store.get('browserJobs',[]);
   const emp=employeeIdentity();
   const choice=chooseBrowser('https://www.canva.com/',q,!!emp);
-  jobs.push({goal:'تصميم على Canva: '+q+' https://www.canva.com/',status:conn?'جاهزة بموافقتك':'مستنية ربط Canva وموافقتك',
+  jobs.push({goal:'تصميم على Canva: '+q+' https://www.canva.com/',status:'مستنية موافقتك',
    at:new Date().toISOString(),site:'Canva',steps,profile:'employee',
    employeeEmail:emp?emp.email:'',employeeLogin:!!emp,
    browser:choice.browser,browserLabel:choice.label,
@@ -2367,19 +2321,18 @@ async function process(q,pair,p){
  {const ir=interestsReply(q,pair);if(ir)return ir;}
  {const ar=advisorsReply(q,pair);if(ar)return ar;}
  {const mc=mcpCommand(q,pair);if(mc)return mc;}
- if(/اعرض موصلات|موصلات المواقع|المواقع المربوطه|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return connectorsReply(pair);
- if(/^(تم الربط|خلصت الربط|دخلت خلاص|سجلت دخول|تم تسجيل الدخول)/.test(normQ(q))){const d=markConnectorDone(q,pair);if(d)return d;}
- {const conn=connectSite(q,pair);if(conn)return conn;}
+ if(/موصلات المواقع|المواقع المربوطه/.test(normQ(q)))return reply('مفيش موصلات مواقع يا صاحبي، الربط موصّل MCP الرسمي فقط 🔌 قولي «كتالوج الموصلات» أو «موصلات MCP».',pair);
+ if(/اعرض موصلات|قايمه الموصلات|قائمة الموصلات/.test(normQ(q)))return mcpCommand('موصلات MCP',pair);
+ if(/^(تم الربط|خلصت الربط)/.test(normQ(q)))return reply('الربط عندي موصّل MCP الرسمي فقط يا صاحبي 🔌 لو وافقت في صفحة الخدمة، الصق رابط الرجوع كله أو الكود هنا وأكمل الربط.',pair);
  if(/مهمة متصفح|موظف المتصفح|ادخل موقع|افتح موقع/.test(q)&&!/اعرض|قائمة/.test(q)){
   if(/chatgpt|gemini\.google|aistudio|web\.whatsapp/i.test(q))
    return reply('دي مواقع ما ينفعش أتمتها يا صاحبي، دي معمولة للإنسان يستخدمها بنفسه. أقدر أجهز لك الكلام وتلزقه إنت، أو نشتغل بمستشار رسمي.',pair);
   const jobs=store.get('browserJobs',[]);
-  const connHit=connectorList().find(c=>normQ(q).includes(normQ(c.name)));
-  const goal=connHit&&!/https?:\/\//.test(q)?q+' '+connHit.url:q;
+  const goal=q;
   const emp=employeeIdentity();
   const urlM=goal.match(/https?:\/\/[^\s]+/);
   const choice=chooseBrowser(urlM?urlM[0]:'',q,false);
-  const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:connHit?connHit.name:'',
+  const job={goal,status:'مستنية موافقتك',at:new Date().toISOString(),site:'',
    profile:'employee',employeeEmail:emp?emp.email:'',employeeLogin:false,
    browser:choice.browser,browserLabel:choice.label,
    browserReason:choice.reason,taskHint:q};
@@ -2657,7 +2610,6 @@ document.getElementById('mRE').onclick=()=>{menu.style.display='none';
  store.set('reData',replace?cleaned:((cur+'\n\n'+cleaned).trim()));
  cloudCall('remember',{text:'داتا إعلانات عقارية محدثة ('+Math.round(cleaned.length/1024)+' كيلوبايت)'});
  reply('حفظت الداتا يا صاحبي بعد تنضيف شوائب الواتساب. بقى عندك ~'+reListings().length+' إعلان. اسألني: «عايز شقة تمليك في مدينتي بـ ٥ مليون» مثلًا.');};
-document.getElementById('mSites').onclick=()=>{menu.style.display='none';connectorsReply(null);};
 document.getElementById('mMcp').onclick=()=>{menu.style.display='none';mcpCommand('موصلات MCP',null);};
 document.getElementById('mYouTubeChannel').onclick=()=>{menu.style.display='none';youtubeCommand('إعدادات قناة يوتيوب',null);};
 document.getElementById('mEmployee').onclick=()=>{menu.style.display='none';

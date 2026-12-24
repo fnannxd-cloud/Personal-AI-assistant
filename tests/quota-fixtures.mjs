@@ -98,7 +98,7 @@ function loadChat({ cloud, brain, employee, fetchImpl }) {
   const ctx = {
     console, URL,
     PERSONA: 'persona',
-    SITE_PRESETS: [{ name: 'Canva', aliases: ['كانفا', 'canva'], url: 'https://www.canva.com/' }],
+    EMPLOYEE_SITES: [{ name: 'Canva', aliases: ['كانفا', 'canva'], url: 'https://www.canva.com/' }],
     store: { get: (k, d) => data[k] ?? d, set: (k, v) => { data[k] = v; } },
     employeeIdentity: () => employee || null,
     cloudCall: async () => cloud || null,
