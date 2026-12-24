@@ -1,0 +1,1 @@
+{"approved_actions":[],"goal":"افتح موقع، دوّر، واستخرج النتيجة","steps":[{"action":"goto","target":"https://example.com"},{"action":"extract_text","target":"result.txt"},{"action":"screenshot","target":"result.png"}]}
