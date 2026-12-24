@@ -11,6 +11,10 @@
  *           NOTIFY_EMAIL (اختياري، الافتراضي إيميلك)
  *           WORKER_URL + WORKER_SECRET (اختياري: جهاز الكلود للأدوات التقيلة)
  *           WORKER_URL_2 (احتياطي) + N8N_URL (اختياري: ذراع أتمتة n8n)
+ *           يوتيوب (اختياري): YOUTUBE_API_KEY + YOUTUBE_OAUTH_CLIENT_ID +
+ *           YOUTUBE_OAUTH_CLIENT_SECRET + YOUTUBE_OAUTH_REFRESH_TOKEN +
+ *           YOUTUBE_CHANNEL_ID + YOUTUBE_OAUTH_REDIRECT_URI — الأسرار هنا
+ *           أو في أسرار جهاز الكلود، عمرها ما تعدي على الشات.
  *           منظومة إيقاظ متبادلة: تريجر كل ٣٠ دقيقة يفحص الجهازين وn8n،
  *           يسجل الحالة في شيت KeepAlive وينبّه بالإيميل لو الكل نام.
  */
@@ -114,6 +118,17 @@ function saveMcpConnector_(c) {
   return { text: 'حفظت موصل MCP «' + (c.name || c.key) + '» في السحابة يا صاحبي 🔌' };
 }
 
+
+/* حالة قناة يوتيوب في السحابة (اسم/معرف/حالة بس، لا مفاتيح ولا توكنات) */
+function saveYouTubeChannel_(c) {
+  if (!c || (!c.channel_id && !c.channel_title))
+    return { error: 'بيانات قناة يوتيوب ناقصة يا صاحبي' };
+  sheet_('YouTubeChannel').appendRow([new Date(), c.channel_id || '',
+                                      c.channel_title || '',
+                                      c.status || 'معروفة']);
+  return { text: 'حفظت حالة قناة يوتيوب في السحابة يا صاحبي 📺' };
+}
+
 /* ---------------- مداخل الويب ---------------- */
 
 function doGet(e) {
@@ -161,6 +176,8 @@ function doPost(e) {
       case 'planTask': result = planTask_(body); break;
       case 'saveMcpConnector': result = saveMcpConnector_(body.connector || {}); break;
       case 'listMcpConnectors': result = { connectors: sheetRows_('McpConnectors') }; break;
+      case 'saveYouTubeChannel': result = saveYouTubeChannel_(body.channel || {}); break;
+      case 'listYouTubeChannel': result = { channel: sheetRows_('YouTubeChannel') }; break;
       default: result = { error: 'أكشن مش معروف: ' + action };
     }
     result.ok = result.ok !== false;

@@ -79,7 +79,7 @@ def run(cmd, timeout=600):
 def health():
     return {"ok": True, "device": "cloud", "tools": [
         "bg-remove", "enhance", "transcribe", "montage",
-        "video-analyze", "browser-task", "voiceover", "workflow", "n8n-embedded", "mcp-connectors"],
+        "video-analyze", "browser-task", "voiceover", "workflow", "n8n-embedded", "mcp-connectors", "youtube-channel"],
         "browsers": ["chrome", "firefox"],
         "adblock": "uBlock Origin",
         "secret_set": bool(SECRET)}
@@ -1344,6 +1344,415 @@ def n8n_webhook_api(req: N8nWebhookReq, x_worker_token: str | None = Header(None
 
 
 
+
+# ---------------- قناة يوتيوب: YouTube Data API v3 ----------------
+# يوتيوب مالوش موصّل MCP رسمي من Google، فالربط هنا بالواجهة الرسمية
+# YouTube Data API v3. الأسرار في أسرار جهاز الكلود بس (أو Script
+# Properties لو السيرفر هيستخدمها)، عمرها ما تعدي على الشات أو الكود:
+# YOUTUBE_API_KEY (بحث/بيانات عامة)، YOUTUBE_OAUTH_CLIENT_ID +
+# YOUTUBE_OAUTH_CLIENT_SECRET + YOUTUBE_OAUTH_REFRESH_TOKEN (قناتك:
+# رفع/تحديث)، YOUTUBE_CHANNEL_ID وYOUTUBE_OAUTH_REDIRECT_URI اختياريين.
+# الرفع/النشر/التحديث بموافقة صريحة، والافتراضي خصوصية «خاص».
+import hashlib as _yt_hashlib
+import mimetypes as _yt_mimetypes
+import secrets as _yt_secrets
+import urllib.error as _yt_urlerror
+import urllib.parse as _yt_urlparse
+
+_YT_FILE = TMP / "youtube-channel.json"
+_YT_API = "https://www.googleapis.com/youtube/v3"
+_YT_SCOPES = ("https://www.googleapis.com/auth/youtube.upload "
+              "https://www.googleapis.com/auth/youtube.force-ssl")
+# تكاليف كوتا تقريبية بوحدات YouTube (قابلة للتغيير من Google):
+# الحصة الافتراضية غالبًا ١٠٬٠٠٠ وحدة/يوم لكل مشروع.
+YT_QUOTA_COSTS = {"search": 100, "list": 1, "upload": 1600, "update": 50}
+YT_QUOTA_NOTE = ("كوتا YouTube Data API: الحصة الافتراضية غالبًا ١٠٬٠٠٠ "
+                 "وحدة/يوم للمشروع (قابلة للتغيير/الزيادة بطلب من Google). "
+                 "تكاليف تقريبية: بحث ١٠٠، قراءة ١، تحديث ٥٠، رفع ١٦٠٠ وحدة.")
+
+
+def _yt_load():
+    try:
+        return json.loads(_YT_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _yt_save(data):
+    _YT_FILE.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    try:
+        _YT_FILE.chmod(0o600)
+    except Exception:
+        pass
+
+
+def _yt_cfg():
+    """إعدادات يوتيوب من أسرار الجهاز، والتوكنات المؤقتة من تخزينه."""
+    saved = _yt_load()
+    return {
+        "api_key": os.environ.get("YOUTUBE_API_KEY", ""),
+        "client_id": os.environ.get("YOUTUBE_OAUTH_CLIENT_ID", ""),
+        "client_secret": os.environ.get("YOUTUBE_OAUTH_CLIENT_SECRET", ""),
+        "refresh_token": (os.environ.get("YOUTUBE_OAUTH_REFRESH_TOKEN", "")
+                          or saved.get("refresh_token", "")),
+        "access_token": saved.get("access_token", ""),
+        "channel_id": (os.environ.get("YOUTUBE_CHANNEL_ID", "")
+                       or saved.get("channel_id", "")),
+        "channel_title": saved.get("channel_title", ""),
+        "redirect_uri": os.environ.get("YOUTUBE_OAUTH_REDIRECT_URI", ""),
+    }
+
+
+def _yt_http(method, url, payload=None, headers=None, form=False,
+             raw=None, timeout=120):
+    """نداء HTTP قابل للاستبدال في الاختبارات. بيرجع (status, headers, text)."""
+    hdrs = dict(headers or {})
+    data = raw
+    if payload is not None:
+        if form:
+            data = _yt_urlparse.urlencode(payload).encode()
+            hdrs.setdefault("Content-Type",
+                            "application/x-www-form-urlencoded")
+        else:
+            data = json.dumps(payload).encode()
+            hdrs.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, dict(r.headers), r.read().decode("utf-8", "replace")
+    except _yt_urlerror.HTTPError as e:
+        return e.code, dict(e.headers or {}), e.read().decode("utf-8", "replace")
+
+
+def _yt_json(status, text, what):
+    try:
+        data = json.loads(text) if text else {}
+    except Exception:
+        data = {}
+    if status >= 400:
+        err = (data.get("error") or {})
+        reason = ""
+        errors = err.get("errors") or []
+        if errors:
+            reason = errors[0].get("reason", "")
+        if reason in ("quotaExceeded", "dailyLimitExceeded"):
+            raise HTTPException(429, "كوتا YouTube Data API خلصت النهارده "
+                                     "يا صاحبي. " + YT_QUOTA_NOTE)
+        raise HTTPException(502, "يوتيوب رفض " + what + " يا صاحبي ("
+                                 + str(status) + ")"
+                                 + (": " + reason if reason else "")
+                                 + ". راجع الربط والصلاحيات والكوتا.")
+    return data
+
+
+def _yt_access_token():
+    cfg = _yt_cfg()
+    if cfg["access_token"]:
+        return cfg["access_token"]
+    if not (cfg["client_id"] and cfg["client_secret"]
+            and cfg["refresh_token"]):
+        raise HTTPException(400, "قناة يوتيوب مش مربوطة OAuth لسه يا صاحبي. "
+                                 "حط YOUTUBE_OAUTH_CLIENT_ID و"
+                                 "YOUTUBE_OAUTH_CLIENT_SECRET في أسرار جهاز "
+                                 "الكلود، وبعدين قولي «اربط قناة يوتيوب».")
+    status, _, text = _yt_http(
+        "POST", "https://oauth2.googleapis.com/token",
+        {"client_id": cfg["client_id"],
+         "client_secret": cfg["client_secret"],
+         "refresh_token": cfg["refresh_token"],
+         "grant_type": "refresh_token"}, form=True)
+    data = _yt_json(status, text, "تجديد توكن يوتيوب")
+    token = data.get("access_token", "")
+    if not token:
+        raise HTTPException(502, "Google ما رجعش توكن يوتيوب يا صاحبي، "
+                                 "جرّب تربط القناة تاني.")
+    saved = _yt_load()
+    saved["access_token"] = token
+    _yt_save(saved)
+    return token
+
+
+def _yt_api(path, params=None, oauth=False):
+    cfg = _yt_cfg()
+    params = dict(params or {})
+    headers = {}
+    if oauth:
+        headers["Authorization"] = "Bearer " + _yt_access_token()
+    elif cfg["api_key"]:
+        params["key"] = cfg["api_key"]
+    else:
+        raise HTTPException(400, "محتاج YOUTUBE_API_KEY في أسرار جهاز "
+                                 "الكلود للبحث/البيانات العامة، أو ربط "
+                                 "OAuth لقناتك يا صاحبي.")
+    url = _YT_API + path + "?" + _yt_urlparse.urlencode(params)
+    status, _, text = _yt_http("GET", url, headers=headers)
+    return _yt_json(status, text, "طلب يوتيوب")
+
+
+def youtube_status():
+    cfg = _yt_cfg()
+    out = {"ok": True,
+           "api_key_set": bool(cfg["api_key"]),
+           "oauth_client_set": bool(cfg["client_id"]
+                                    and cfg["client_secret"]),
+           "oauth_connected": bool(cfg["refresh_token"]
+                                   or cfg["access_token"]),
+           "channel_id": cfg["channel_id"],
+           "channel_title": cfg["channel_title"],
+           "quota": YT_QUOTA_NOTE,
+           "quota_costs": YT_QUOTA_COSTS}
+    try:
+        if out["oauth_connected"]:
+            data = _yt_api("/channels",
+                           {"part": "snippet,statistics", "mine": "true"},
+                           oauth=True)
+        elif cfg["channel_id"] and cfg["api_key"]:
+            data = _yt_api("/channels",
+                           {"part": "snippet,statistics",
+                            "id": cfg["channel_id"]})
+        else:
+            data = {}
+        items = data.get("items") or []
+        if items:
+            ch = items[0]
+            out["channel_id"] = ch.get("id", out["channel_id"])
+            out["channel_title"] = ((ch.get("snippet") or {})
+                                    .get("title", out["channel_title"]))
+            out["statistics"] = ch.get("statistics") or {}
+            saved = _yt_load()
+            saved["channel_id"] = out["channel_id"]
+            saved["channel_title"] = out["channel_title"]
+            _yt_save(saved)
+    except HTTPException as e:
+        out["channel_error"] = str(e.detail)
+    out["connected"] = bool(out["oauth_connected"] or out["channel_id"])
+    return out
+
+
+def youtube_connect_start(redirect_uri=""):
+    cfg = _yt_cfg()
+    redirect = (redirect_uri or cfg["redirect_uri"]).strip()
+    if not (cfg["client_id"] and cfg["client_secret"]):
+        raise HTTPException(400, "حط YOUTUBE_OAUTH_CLIENT_ID و"
+                                 "YOUTUBE_OAUTH_CLIENT_SECRET في أسرار "
+                                 "جهاز الكلود الأول يا صاحبي، وبعدين "
+                                 "«اربط قناة يوتيوب».")
+    if not redirect.startswith("https://"):
+        raise HTTPException(400, "محتاج رابط رجوع OAuth https مضاف في "
+                                 "Google Cloud (Authorized redirect URI) "
+                                 "وحطه في YOUTUBE_OAUTH_REDIRECT_URI "
+                                 "في أسرار جهاز الكلود يا صاحبي.")
+    verifier = _yt_secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(
+        _yt_hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = _yt_secrets.token_urlsafe(24)
+    saved = _yt_load()
+    saved["pending"] = {"state": state, "verifier": verifier,
+                        "redirect_uri": redirect}
+    _yt_save(saved)
+    params = {"client_id": cfg["client_id"], "redirect_uri": redirect,
+              "response_type": "code", "scope": _YT_SCOPES,
+              "access_type": "offline", "prompt": "consent",
+              "state": state, "code_challenge": challenge,
+              "code_challenge_method": "S256"}
+    return {"ok": True,
+            "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth?"
+                             + _yt_urlparse.urlencode(params),
+            "note": "افتح رابط موافقة Google وسجل دخولك بنفسك ووافق على "
+                    "صلاحيات يوتيوب، وبعدين الصق رابط الرجوع كله هنا."}
+
+
+def youtube_connect_finish(code_or_url):
+    cfg = _yt_cfg()
+    saved = _yt_load()
+    pending = saved.get("pending") or {}
+    text = (code_or_url or "").strip()
+    code, state = text, ""
+    if "code=" in text:
+        qs = _yt_urlparse.parse_qs(_yt_urlparse.urlparse(text).query)
+        code = (qs.get("code") or [""])[0]
+        state = (qs.get("state") or [""])[0]
+    if not code:
+        raise HTTPException(400, "ما لقيتش كود موافقة يوتيوب يا صاحبي، "
+                                 "الصق رابط الرجوع كله بعد الموافقة.")
+    if pending.get("state") and state and state != pending["state"]:
+        raise HTTPException(400, "رابط الرجوع ده مش بتاع محاولة الربط "
+                                 "دي يا صاحبي، جرّب «اربط قناة يوتيوب» تاني.")
+    redirect = pending.get("redirect_uri") or cfg["redirect_uri"]
+    status, _, body = _yt_http(
+        "POST", "https://oauth2.googleapis.com/token",
+        {"code": code, "client_id": cfg["client_id"],
+         "client_secret": cfg["client_secret"],
+         "redirect_uri": redirect,
+         "code_verifier": pending.get("verifier", ""),
+         "grant_type": "authorization_code"}, form=True)
+    data = _yt_json(status, body, "إكمال ربط يوتيوب")
+    if not data.get("access_token"):
+        raise HTTPException(502, "Google ما رجعش توكن يوتيوب يا صاحبي.")
+    saved.pop("pending", None)
+    saved["access_token"] = data["access_token"]
+    if data.get("refresh_token"):
+        saved["refresh_token"] = data["refresh_token"]
+    _yt_save(saved)
+    st = youtube_status()
+    return {"ok": True, "connected": True,
+            "channel_id": st.get("channel_id", ""),
+            "channel_title": st.get("channel_title", ""),
+            "note": "قناة يوتيوب اتربطت 📺✅ التوكن محفوظ على جهاز "
+                    "الكلود بس. عشان الربط يفضل بعد إعادة التشغيل، "
+                    "حط refresh token في سر YOUTUBE_OAUTH_REFRESH_TOKEN "
+                    "من إعدادات الجهاز (مش في الشات)."}
+
+
+def youtube_search(query, max_results=10):
+    q = (query or "").strip()
+    if not q:
+        raise HTTPException(400, "ابحث عن إيه في يوتيوب يا صاحبي؟")
+    cfg = _yt_cfg()
+    data = _yt_api("/search",
+                   {"part": "snippet", "q": q, "type": "video",
+                    "maxResults": max(1, min(25, int(max_results or 10)))},
+                   oauth=not cfg["api_key"])
+    out = []
+    for item in data.get("items") or []:
+        sn = item.get("snippet") or {}
+        vid = (item.get("id") or {}).get("videoId", "")
+        out.append({"video_id": vid, "title": sn.get("title", ""),
+                    "channel": sn.get("channelTitle", ""),
+                    "published_at": sn.get("publishedAt", ""),
+                    "url": "https://www.youtube.com/watch?v=" + vid})
+    return {"ok": True, "query": q, "results": out,
+            "quota_cost": YT_QUOTA_COSTS["search"], "quota": YT_QUOTA_NOTE}
+
+
+def _yt_require_approval(approved, what):
+    if not approved:
+        raise HTTPException(403, what + " محتاج موافقتك الصريحة الأول "
+                                     "يا صاحبي، مش هنفّذ من نفسي.")
+
+
+def youtube_update(video_id, title="", description="", privacy="",
+                   approved=False):
+    _yt_require_approval(approved, "تحديث فيديو يوتيوب")
+    vid = (video_id or "").strip()
+    if not vid:
+        raise HTTPException(400, "محتاج معرف/رابط الفيديو يا صاحبي.")
+    m = re.search(r"(?:v=|youtu\.be/|shorts/)([\w-]{6,})", vid)
+    if m:
+        vid = m.group(1)
+    cur = _yt_api("/videos", {"part": "snippet,status", "id": vid},
+                  oauth=True)
+    items = cur.get("items") or []
+    if not items:
+        raise HTTPException(404, "الفيديو ده مش موجود أو مش من قناتك "
+                                 "يا صاحبي.")
+    snippet = dict(items[0].get("snippet") or {})
+    status_obj = dict(items[0].get("status") or {})
+    if title.strip():
+        snippet["title"] = title.strip()[:100]
+    if description.strip():
+        snippet["description"] = description.strip()[:5000]
+    if privacy.strip():
+        if privacy.strip() not in ("private", "unlisted", "public"):
+            raise HTTPException(400, "الخصوصية لازم private/unlisted/"
+                                     "public يا صاحبي.")
+        status_obj["privacyStatus"] = privacy.strip()
+    body = {"id": vid, "snippet": snippet, "status": status_obj}
+    url = _YT_API + "/videos?" + _yt_urlparse.urlencode(
+        {"part": "snippet,status"})
+    status, _, text = _yt_http(
+        "PUT", url, body,
+        headers={"Authorization": "Bearer " + _yt_access_token()})
+    data = _yt_json(status, text, "تحديث الفيديو")
+    return {"ok": True, "video_id": data.get("id", vid),
+            "url": "https://www.youtube.com/watch?v=" + vid,
+            "privacy": (data.get("status") or {}).get("privacyStatus", ""),
+            "quota_cost": YT_QUOTA_COSTS["update"]}
+
+
+def youtube_upload(data_bytes, filename, title, description="",
+                   privacy="private", approved=False):
+    _yt_require_approval(approved, "رفع/نشر فيديو يوتيوب")
+    if not data_bytes:
+        raise HTTPException(400, "ارفع ملف الفيديو الأول يا صاحبي.")
+    if len(data_bytes) > MAX_BYTES:
+        raise HTTPException(413, "الفيديو كبير أوي على جهاز الكلود "
+                                 "المجاني يا صاحبي.")
+    privacy = (privacy or "private").strip()
+    if privacy not in ("private", "unlisted", "public"):
+        raise HTTPException(400, "الخصوصية لازم private/unlisted/public "
+                                 "يا صاحبي.")
+    mime = (_yt_mimetypes.guess_type(filename or "")[0] or "video/*")
+    meta = {"snippet": {"title": (title or filename or "فيديو جديد")[:100],
+                        "description": (description or "")[:5000]},
+            "status": {"privacyStatus": privacy,
+                       "selfDeclaredMadeForKids": False}}
+    init_url = ("https://www.googleapis.com/upload/youtube/v3/videos?"
+                + _yt_urlparse.urlencode(
+                    {"uploadType": "resumable", "part": "snippet,status"}))
+    status, headers, text = _yt_http(
+        "POST", init_url, meta,
+        headers={"Authorization": "Bearer " + _yt_access_token(),
+                 "X-Upload-Content-Length": str(len(data_bytes)),
+                 "X-Upload-Content-Type": mime}, timeout=120)
+    _yt_json(status, text, "بدء رفع الفيديو")
+    location = headers.get("Location") or headers.get("location") or ""
+    if not location:
+        raise HTTPException(502, "يوتيوب ما رجعش رابط إكمال الرفع يا صاحبي.")
+    status, _, text = _yt_http(
+        "PUT", location, raw=data_bytes,
+        headers={"Content-Type": mime}, timeout=900)
+    data = _yt_json(status, text, "رفع الفيديو")
+    vid = data.get("id", "")
+    return {"ok": True, "video_id": vid,
+            "url": "https://www.youtube.com/watch?v=" + vid if vid else "",
+            "privacy": privacy, "quota_cost": YT_QUOTA_COSTS["upload"],
+            "note": "الفيديو اترفع بخصوصية «" + privacy + "» يا صاحبي 📺"}
+
+
+def youtube_disconnect():
+    saved = _yt_load()
+    for k in ("access_token", "refresh_token", "pending"):
+        saved.pop(k, None)
+    _yt_save(saved)
+    return {"ok": True,
+            "note": "فصلت قناة يوتيوب من جهاز الكلود يا صاحبي. لو "
+                    "التوكنات في أسرار الجهاز، شيلها من هناك كمان."}
+
+
+@app.post("/youtube")
+async def youtube_api(action: str = Form("status"),
+                      query: str = Form(""), code: str = Form(""),
+                      redirect_uri: str = Form(""),
+                      video_id: str = Form(""), title: str = Form(""),
+                      description: str = Form(""),
+                      privacy: str = Form("private"),
+                      approved: bool = Form(False),
+                      file: UploadFile | None = File(None),
+                      x_worker_token: str | None = Header(None),
+                      authorization: str | None = Header(None)):
+    auth(x_worker_token, authorization)
+    if action == "status":
+        return youtube_status()
+    if action == "connect_start":
+        return youtube_connect_start(redirect_uri)
+    if action == "connect_finish":
+        return youtube_connect_finish(code)
+    if action == "search":
+        return youtube_search(query)
+    if action == "update":
+        return youtube_update(video_id, title, description, privacy,
+                              approved)
+    if action == "upload":
+        data = await read_upload(file) if file else b""
+        return youtube_upload(data, file.filename if file else "",
+                              title, description, privacy, approved)
+    if action == "disconnect":
+        return youtube_disconnect()
+    raise HTTPException(400, "أكشن يوتيوب مش معروف يا صاحبي: " + action)
+
+
+
 # ---------------- موصلات MCP رسمية (OAuth) ----------------
 # نفس حركة الموصلات الرسمية: الخادم الرسمي للخدمة (Canva أولًا) بيكلم
 # عميل MCP هنا على جهاز الكلود، والمستخدم يوافق مرة واحدة في متصفحه
@@ -2137,6 +2546,39 @@ def gr_mcp(token, action="status", code="", brief="", connector="canva",
     return json.dumps(result, ensure_ascii=False)
 
 
+def gr_youtube(token, action="status", query="", code="", redirect_uri="",
+               video_id="", title="", description="", privacy="private",
+               approved=False, file=None):
+    _gr_check(token)
+    import gradio as gr
+    try:
+        if action == "status":
+            result = youtube_status()
+        elif action == "connect_start":
+            result = youtube_connect_start(redirect_uri or "")
+        elif action == "connect_finish":
+            result = youtube_connect_finish(code or "")
+        elif action == "search":
+            result = youtube_search(query or "")
+        elif action == "update":
+            result = youtube_update(video_id or "", title or "",
+                                    description or "", privacy or "",
+                                    bool(approved))
+        elif action == "upload":
+            path = _gr_path(file)
+            result = youtube_upload(Path(path).read_bytes(),
+                                    Path(path).name, title or "",
+                                    description or "",
+                                    privacy or "private", bool(approved))
+        elif action == "disconnect":
+            result = youtube_disconnect()
+        else:
+            raise HTTPException(400, "أكشن يوتيوب مش معروف يا صاحبي")
+    except HTTPException as e:
+        raise gr.Error(str(e.detail))
+    return json.dumps(result, ensure_ascii=False)
+
+
 
 def build_demo():
     import gradio as gr
@@ -2254,6 +2696,28 @@ def build_demo():
                         mcp_name, mcp_endpoint, mcp_tool, mcp_args,
                         mcp_approved],
                 outputs=[mcp_out], api_name="mcp")
+        with gr.Tab("📺 قناة يوتيوب"):
+            yt_action = gr.Radio(
+                ["status", "connect_start", "connect_finish", "search",
+                 "upload", "update", "disconnect"],
+                value="status", label="الأكشن")
+            yt_query = gr.Textbox(label="بحث يوتيوب (لأكشن search)")
+            yt_code = gr.Textbox(label="رابط رجوع OAuth (لإكمال الربط)")
+            yt_redirect = gr.Textbox(label="رابط رجوع OAuth المسجل في Google Cloud (اختياري لو في الأسرار)")
+            yt_video = gr.Textbox(label="معرف/رابط الفيديو (لأكشن update)")
+            yt_title = gr.Textbox(label="عنوان الفيديو")
+            yt_desc = gr.Textbox(label="وصف الفيديو", lines=3)
+            yt_privacy = gr.Radio(["private", "unlisted", "public"],
+                                  value="private", label="الخصوصية")
+            yt_approved = gr.Checkbox(label="موافق صراحة على الرفع/النشر/التحديث")
+            yt_file = gr.File(label="ملف الفيديو (لأكشن upload)", type="filepath")
+            yt_out = gr.Textbox(label="النتيجة JSON", lines=10)
+            gr.Button("نفّذ").click(
+                gr_youtube,
+                inputs=[token, yt_action, yt_query, yt_code, yt_redirect,
+                        yt_video, yt_title, yt_desc, yt_privacy,
+                        yt_approved, yt_file],
+                outputs=[yt_out], api_name="youtube")
     return demo
 
 

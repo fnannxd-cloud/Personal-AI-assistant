@@ -27,7 +27,7 @@ img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
 #attachHint{max-width:820px;margin:0 auto 6px;font-size:14px;color:#0b6e5d;display:none}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
-<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mMcp">🔌 موصلات MCP رسمية</button><button id="mEmployee">🧑‍💼 هوية الموظف</button><button id="mN8n">🔀 n8n أتمتة</button></div>
+<div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button><button id="mSites">🔗 موصلات المواقع</button><button id="mMcp">🔌 موصلات MCP رسمية</button><button id="mYouTubeChannel">📺 قناة يوتيوب</button><button id="mEmployee">🧑‍💼 هوية الموظف</button><button id="mN8n">🔀 n8n أتمتة</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
 <div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
@@ -168,7 +168,8 @@ const INTENTS=[
  {id:'video',label:'بيحلل الفيديو…',phrases:['حلل الفيديو','شوف الفيديو','رابط فيديو'],keys:['يوتيوب','youtube','فيديو']},
  {id:'chart',label:'بيحلل الشارت…',phrases:['تحليل فني','حلل الشارت','سعر الدهب'],keys:['شارت','دهب','ذهب','بيتكوين','كريبتو','عملات رقميه','تداول']},
  {id:'design',label:'بيصمم البوستر…',phrases:['بوستر','اعلان على كانفا','تصميم على كانفا','اعملى تصميم','صمملي','صمم لى','دعوه فرح','كرت دعوه','كارت دعوه','بطاقه دعوه','دعوه عيد ميلاد','كرت صغير','كارت صغير'],keys:['بوستر','تصميم','كانفا','canva','فلاير','بنر','دعوه','كرت','كارت','بطاقه','مناسبه','فرح','عيد ميلاد']},
- {id:'realestate',label:'بيفرز الإعلانات…',phrases:['مستشار عقارات','شقه للايجار','شقه للبيع'],keys:['عقار','عقارات','شقه','فيلا','ايجار','تمليك','مدينتي','الرحاب','تنازل','دوبلكس','بنتهاوس']}
+ {id:'youtube',name:'📺 ذراع قناة يوتيوب',status:store.get('youtubeChannel',{}).channel_id?'مربوطة':'جاهزة للربط',detail:'YouTube Data API v3 من جهاز الكلود: بحث ورفع وتحديث بموافقة صريحة وخصوصية خاصة افتراضيًا، والأسرار في أسرار الجهاز مش الشات'},
+  {id:'realestate',label:'بيفرز الإعلانات…',phrases:['مستشار عقارات','شقه للايجار','شقه للبيع'],keys:['عقار','عقارات','شقه','فيلا','ايجار','تمليك','مدينتي','الرحاب','تنازل','دوبلكس','بنتهاوس']}
 ];
 /* أولوية نية: تسجيل دخول الموظف / ربط موقع / مهمة متصفح تكسب التصميم دايمًا.
    «سجل دخول الموظف فى كانفا» مهمة متصفح، مش بوستر — التصميم بس لما
@@ -733,6 +734,146 @@ function mcpCommand(q,pair){
     '\nبعد الموافقة الصق رابط الرجوع كله أو الكود هنا وأكمل الربط.'+
     '\nبأمانة: الموقع ممكن يرفض تسجيل عميل مخصص أو رابط الرجوع لحد ما يسمح بيه، وساعتها البديل موظف المتصفح بحساب العمل.',node:card};},pair);}
  return null;}
+
+/* ---------- 📺 قناة يوتيوب: YouTube Data API v3 ----------
+   يوتيوب مالوش موصّل MCP رسمي، فالربط بالواجهة الرسمية من جهاز الكلود.
+   الأسرار (YOUTUBE_API_KEY وOAuth client/refresh token) في أسرار جهاز
+   الكلود أو Script Properties بس، عمرها ما تعدي على الشات. الرفع/النشر/
+   التحديث بموافقة صريحة، والافتراضي خصوصية خاصة. */
+let ytPendingUpload=null;
+async function youtubeWorker(action,query,code,videoId,title,description,privacy,approved,file){
+ const args=[action,query||'',code||'','',videoId||'',title||'',
+  description||'',privacy||'private',!!approved,
+  file?{__file:file,name:file.name}:null];
+ const res=await workerTool('youtube',args,900000);
+ return res.json;}
+function youtubeNeedWorker(pair){
+ return reply('قناة يوتيوب بتتربط من جهاز الكلود يا صاحبي 📺 وهو مش مربوط لسه. اربطه من ➕ ← 🖥️ جهاز الكلود، وبعدين ➕ ← 📺 قناة يوتيوب.\n'+youtubeGuide(),pair);}
+function youtubeGuide(){
+ return '📺 ربط قناة يوتيوب بـ YouTube Data API يا صاحبي:\n'+
+ '١) افتح Google Cloud Console واعمل مشروع جديد باسم مساعدك.\n'+
+ '٢) من APIs & Services ← Library فعّل YouTube Data API v3.\n'+
+ '٣) من Credentials اعمل API key للبحث والبيانات العامة، وقيّده على YouTube Data API v3 بس.\n'+
+ '٤) من OAuth consent screen ظبط اسم التطبيق وإيميلك، وبعدين Credentials ← OAuth client ID نوع Web application، وضيف رابط رجوع الشات في Authorized redirect URIs.\n'+
+ '٥) حط الأسرار في أسرار جهاز الكلود (Hugging Face ← Settings ← Variables and secrets) — مش في الشات أبدًا:\n'+
+ 'YOUTUBE_API_KEY\nYOUTUBE_OAUTH_CLIENT_ID\nYOUTUBE_OAUTH_CLIENT_SECRET\nYOUTUBE_OAUTH_REDIRECT_URI\n'+
+ 'واختياريًا YOUTUBE_CHANNEL_ID. وبعد الربط حط YOUTUBE_OAUTH_REFRESH_TOKEN لو عايز الربط يفضل بعد إعادة التشغيل. نفس الأسماء تنفع في Script Properties بتاعة السيرفر السحابي.\n'+
+ '٦) اعمل Restart لجهاز الكلود، وبعدين قولي «اربط قناة يوتيوب» أو دوس ➕ ← 📺 قناة يوتيوب، وافق في صفحة Google بنفسك والصق رابط الرجوع هنا.\n'+
+ 'الأوامر: «حالة قناة يوتيوب»، «ابحث في يوتيوب عن كذا»، ارفع فيديو وقولي «ارفع الفيديو ده على يوتيوب عنوانه كذا»، «حدّث فيديو يوتيوب ID عنوانه كذا».\n'+
+ '🛡️ الرفع والنشر والتحديث بموافقتك الصريحة كل مرة، والافتراضي خاص مش عام.\n'+
+ 'الكوتا: الحصة الافتراضية غالبًا ١٠٬٠٠٠ وحدة/يوم للمشروع (قابلة للتغيير من Google). تقريبيًا: بحث ١٠٠، قراءة ١، تحديث ٥٠، رفع ١٦٠٠ وحدة.';}
+function youtubeStatusText(r){
+ return '📺 حالة قناة يوتيوب يا صاحبي:\n'+
+ 'القناة: '+((r.channel_title||r.channel_id)?((r.channel_title||'')+(r.channel_id?' ('+r.channel_id+')':'')):'لسه مش معروفة')+'\n'+
+ 'OAuth للقناة: '+(r.oauth_connected?'مربوط ✅':'مش مربوط')+'\n'+
+ 'عميل OAuth في الأسرار: '+(r.oauth_client_set?'موجود ✅':'ناقص — حط YOUTUBE_OAUTH_CLIENT_ID/SECRET في أسرار جهاز الكلود')+'\n'+
+ 'مفتاح API للبحث العام: '+(r.api_key_set?'موجود ✅':'ناقص — حط YOUTUBE_API_KEY في أسرار جهاز الكلود')+
+ (r.channel_error?'\nملحوظة: '+r.channel_error:'')+
+ '\n'+(r.quota||'');}
+function youtubeRemember(r){
+ if(!r||(!r.channel_id&&!r.channel_title))return;
+ const rec={channel_id:r.channel_id||'',channel_title:r.channel_title||'',
+  status:r.oauth_connected?'مربوطة OAuth':'معروفة',at:new Date().toISOString()};
+ store.set('youtubeChannel',rec);
+ if(store.get('cloud',{}).url)cloudCall('saveYouTubeChannel',{channel:rec});}
+function youtubePrivacy(q){
+ const n=normQ(q);
+ if(/عام|public|انشره للناس|خليه ظاهر/.test(n))return 'public';
+ if(/غير مدرج|unlisted|رابط بس/.test(n))return 'unlisted';
+ return 'private';}
+function youtubeCommand(q,pair){
+ const n=normQ(q);
+ const pending=store.get('ytPendingConnect',null);
+ if(pending&&(/code=/.test(q)||/^[A-Za-z0-9._\-]{24,}$/.test(q.trim()))){
+  if(!workerCfg())return youtubeNeedWorker(pair);
+  return taskReply('بيكمل ربط قناة يوتيوب',['بيبدّل كود موافقة Google بتوكن','بيحفظ التوكن على جهاز الكلود','بيفحص القناة'],async()=>{
+   const r=await youtubeWorker('connect_finish','',q.trim());
+   store.set('ytPendingConnect',null);youtubeRemember(r);
+   return (r.note||'قناة يوتيوب اتربطت 📺✅')+
+    (r.channel_title?'\nالقناة: '+r.channel_title:'');},pair);}
+ if(/وافق علي (نشر|رفع) يوتيوب|وافق علي رفع الفيديو/.test(n)){
+  if(!ytPendingUpload)return reply('مفيش فيديو يوتيوب مستني موافقتك يا صاحبي. ارفع الفيديو وقولي «ارفع الفيديو ده على يوتيوب عنوانه كذا» الأول.',pair);
+  if(!workerCfg())return youtubeNeedWorker(pair);
+  const job=ytPendingUpload;
+  return taskReply('بيرفع الفيديو على يوتيوب',['Gemini بيخطط الرفع','بيرفع على قناتك بخصوصية '+job.privacy,'بيستنى رابط الفيديو'],async()=>{
+   const planned=await geminiPlan('رفع فيديو على قناة يوتيوب بعنوان: '+job.title+' وخصوصية '+job.privacy);
+   const r=await youtubeWorker('upload','','','',job.title,job.description,job.privacy,true,job.file);
+   ytPendingUpload=null;
+   return planText(planned)+'\n'+(r.note||'الفيديو اترفع يا صاحبي 📺')+
+    (r.url?'\nالرابط: '+r.url:'')+
+    '\nكوتا الرفع التقريبية: '+(r.quota_cost||1600)+' وحدة.';},pair);}
+ if(/وافق علي تحديث يوتيوب/.test(n)){
+  const job=store.get('ytPendingUpdate',null);
+  if(!job)return reply('مفيش تحديث يوتيوب مستني موافقتك يا صاحبي.',pair);
+  if(!workerCfg())return youtubeNeedWorker(pair);
+  return taskReply('بيحدّث الفيديو على يوتيوب',['بينادي YouTube Data API','بيحفظ التعديل'],async()=>{
+   const r=await youtubeWorker('update','','',job.videoId,job.title,job.description,job.privacy,true);
+   store.set('ytPendingUpdate',null);
+   return 'اتحدّث الفيديو يا صاحبي 📺✅'+(r.url?'\nالرابط: '+r.url:'')+
+    '\nكوتا التحديث التقريبية: '+(r.quota_cost||50)+' وحدة.';},pair);}
+ if(!/يوتيوب|youtube/.test(n))return null;
+ if(/اعدادات|إعدادات|ازاي اربط|ازاى اربط|طريقه الربط|طريقة الربط|جهز.*يوتيوب/.test(n)&&!/حاله|حالة/.test(n))
+  return reply(youtubeGuide(),pair);
+ if(/افصل قناه يوتيوب|افصل قناة يوتيوب|فصل يوتيوب/.test(n)){
+  if(!workerCfg())return youtubeNeedWorker(pair);
+  return taskReply('بيفصل قناة يوتيوب',['بينضف التوكن من جهاز الكلود'],async()=>{
+   const r=await youtubeWorker('disconnect');
+   store.set('ytPendingConnect',null);
+   return r.note||'فصلت قناة يوتيوب يا صاحبي.';},pair);}
+ if(/حاله قناه يوتيوب|حالة قناة يوتيوب|قناتي مربوطه|قناتي مربوطة|حاله يوتيوب/.test(n)){
+  if(!workerCfg())return youtubeNeedWorker(pair);
+  return taskReply('بيفحص قناة يوتيوب',['بيسأل جهاز الكلود عن الربط والكوتا'],async()=>{
+   const r=await youtubeWorker('status');youtubeRemember(r);
+   return youtubeStatusText(r);},pair);}
+ if(/اربط قناه يوتيوب|اربط قناة يوتيوب|ربط قناه يوتيوب|ربط قناة يوتيوب|وصل قناتي/.test(n)){
+  if(!workerCfg())return youtubeNeedWorker(pair);
+  return taskReply('بيجهّز ربط قناة يوتيوب',['بيجهّز رابط موافقة Google OAuth'],async()=>{
+   const r=await youtubeWorker('connect_start');
+   store.set('ytPendingConnect',{at:new Date().toISOString()});
+   const card=document.createElement('div');card.className='card';
+   card.innerHTML='<b>📺 ربط قناة يوتيوب (Google OAuth)</b><br>';
+   const a=document.createElement('a');a.href=r.authorize_url;a.target='_blank';
+   a.rel='noopener';a.textContent='افتح موافقة Google واربط قناتك بنفسك';
+   card.appendChild(a);
+   return {text:'افتح رابط الموافقة يا صاحبي وسجل دخولك في Google بنفسك ووافق على صلاحيات يوتيوب — كلمة سرك ما بتوصلناش أبدًا.'+
+    '\nبعد الموافقة الصق رابط الرجوع كله هنا وأكمل الربط.'+
+    '\nالأسرار مكانها أسرار جهاز الكلود، مش الشات.',node:card};},pair);}
+ const searchM=q.match(/(?:ابحث|بحث|دور|دوّر)\s+(?:في\s+)?(?:يوتيوب|youtube)\s+(?:عن\s+)?(.+)/i);
+ if(searchM){
+  if(!workerCfg())return youtubeNeedWorker(pair);
+  const query=searchM[1].trim();
+  return taskReply('بيبحث في يوتيوب',['بينادي YouTube Data API','بيرتب النتائج'],async()=>{
+   const r=await youtubeWorker('search',query);
+   const lines=(r.results||[]).map((v,i)=>(i+1)+'. '+v.title+' — '+v.channel+'\n'+v.url);
+   return '🔎 نتائج يوتيوب عن «'+query+'» يا صاحبي:\n'+
+    (lines.join('\n')||'مفيش نتائج.')+
+    '\nكوتا البحث التقريبية: '+(r.quota_cost||100)+' وحدة.';},pair);}
+ if(/ارفع.*يوتيوب|انشر.*يوتيوب|رفع فيديو.*يوتيوب/.test(n)){
+  if(!lastMediaFile)return reply('ارفع ملف الفيديو الأول يا صاحبي من ➕، وبعدين قولي «ارفع الفيديو ده على يوتيوب عنوانه كذا». الرفع بموافقتك الصريحة والافتراضي خاص.',pair);
+  const titleM=q.match(/عنوانه\s+["«]?([^"»]+)["»]?/)||q.match(/بعنوان\s+["«]?([^"»]+)["»]?/);
+  const descM=q.match(/وصفه\s+["«]?([^"»]+)["»]?/);
+  ytPendingUpload={file:lastMediaFile,
+   title:titleM?titleM[1].trim().replace(/\s+(خاص|عام|غير مدرج).*$/,''):lastMediaFile.name.replace(/\.[^.]+$/,''),
+   description:descM?descM[1].trim():'',
+   privacy:youtubePrivacy(q),at:new Date().toISOString()};
+  return reply('جهزت رفع الفيديو على قناتك يا صاحبي 📺\nالملف: '+lastMediaFile.name+
+   '\nالعنوان: '+ytPendingUpload.title+
+   '\nالخصوصية: '+ytPendingUpload.privacy+(ytPendingUpload.privacy==='public'?' ⚠️ ده نشر عام للناس كلها':'')+
+   '\nكوتا الرفع التقريبية ١٦٠٠ وحدة. قولي «وافق على نشر يوتيوب» وأنفّذ، أو سيبه ومش هيترفع.',pair);}
+ if(/حدث.*يوتيوب|حدّث.*يوتيوب|عدل فيديو يوتيوب|غيّر عنوان فيديو يوتيوب|غير عنوان فيديو يوتيوب/.test(n)){
+  const idM=q.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{6,})/)||q.match(/يوتيوب\s+([\w-]{8,})/);
+  const titleM=q.match(/عنوانه\s+["«]?([^"»]+)["»]?/)||q.match(/العنوان\s+(?:الجديد\s+)?["«]?([^"»]+)["»]?/);
+  const descM=q.match(/وصفه\s+["«]?([^"»]+)["»]?/);
+  if(!idM)return reply('ابعتلي رابط الفيديو أو معرفه يا صاحبي، زي: «حدّث فيديو يوتيوب https://youtu.be/xxxx عنوانه كذا».',pair);
+  store.set('ytPendingUpdate',{videoId:idM[1],
+   title:titleM?titleM[1].trim():'',description:descM?descM[1].trim():'',
+   privacy:/عام|خاص|غير مدرج/.test(n)?youtubePrivacy(q):'',
+   at:new Date().toISOString()});
+  return reply('جهزت تحديث الفيديو يا صاحبي 📺\nالفيديو: '+idM[1]+
+   (titleM?'\nالعنوان الجديد: '+titleM[1].trim():'')+
+   '\nقولي «وافق على تحديث يوتيوب» وأنفّذ. كوتا التحديث التقريبية ٥٠ وحدة.',pair);}
+ return null;}
+
 
 /* هوية الموظف: حساب Gmail عمل مخصص ينشئه المستخدم بنفسه مرة واحدة
    (إنشاء حسابات آليًا ممنوع وبيقع في تحقق). الموظف يسجل دخوله بيه في
@@ -1614,7 +1755,7 @@ async function workerTool(name,args,ms){
   browser_task:['/browser-task','json'],health:['/health','json'],
   workflow_run:['/workflow/run','json'],n8n_webhook:['/n8n/webhook','json'],
   workflow_list:['/workflow/list','json'],n8n_status:['/n8n/status','json'],
-  mcp:['/mcp','json']};
+  mcp:['/mcp','json'],youtube:['/youtube','form']};
  let lastErr=null;
  for(const dev of workerDevices()){
   try{
@@ -1639,6 +1780,12 @@ async function workerTool(name,args,ms){
     opts.headers['Content-Type']='application/json';
     opts.body=JSON.stringify(body);}
    else{const fd=new FormData();
+    if(name==='youtube'){fd.append('action',args[0]);fd.append('query',args[1]||'');
+     fd.append('code',args[2]||'');fd.append('redirect_uri',args[3]||'');
+     fd.append('video_id',args[4]||'');fd.append('title',args[5]||'');
+     fd.append('description',args[6]||'');fd.append('privacy',args[7]||'private');
+     fd.append('approved',args[8]?'true':'false');
+     if(args[9]&&args[9].__file)fd.append('file',args[9].__file,args[9].name);}
     if(name==='bg_remove'){fd.append('file',args[0].__file,args[0].name);
      fd.append('mode',args[1]);fd.append('color',args[2]);}
     else if(name==='enhance'){fd.append('file',args[0].__file,args[0].name);
@@ -2196,6 +2343,7 @@ async function process(q,pair,p){
  {const sq=sessionStatusQuestionReply(q,pair);if(sq)return sq;}
  if(/حالة النوم|صاحي ولا نايم|الجهاز صاحي|الجهاز نايم|صحي الجهاز|صحّي الجهاز|ايقظ الجهاز|أيقظ الجهاز|حالة جهاز الكلود/.test(normQ(q)))return wakeReply(q,pair);
  {const n8=n8nCommand(q,pair);if(n8)return n8;}
+ {const yt=youtubeCommand(q,pair);if(yt)return yt;}
  if(/حالة جلسات الموظف|جلسات الموظف|الموظف مسجل فين|حالة الموظف/.test(normQ(q)))return employeeSessionsReply(pair);
  {const el=employeeLoginSite(q,pair);if(el)return el;}
  {const ir=interestsReply(q,pair);if(ir)return ir;}
@@ -2493,6 +2641,7 @@ document.getElementById('mRE').onclick=()=>{menu.style.display='none';
  reply('حفظت الداتا يا صاحبي بعد تنضيف شوائب الواتساب. بقى عندك ~'+reListings().length+' إعلان. اسألني: «عايز شقة تمليك في مدينتي بـ ٥ مليون» مثلًا.');};
 document.getElementById('mSites').onclick=()=>{menu.style.display='none';connectorsReply(null);};
 document.getElementById('mMcp').onclick=()=>{menu.style.display='none';mcpCommand('موصلات MCP',null);};
+document.getElementById('mYouTubeChannel').onclick=()=>{menu.style.display='none';youtubeCommand('إعدادات قناة يوتيوب',null);};
 document.getElementById('mEmployee').onclick=()=>{menu.style.display='none';
  const cur=employeeIdentity();
  const email=prompt('🧑‍💼 هوية الموظف يا صاحبي\nحط إيميل حساب Gmail العمل المخصص للموظف بس (من غير كلمة سر أبدًا):',cur?cur.email:'');
