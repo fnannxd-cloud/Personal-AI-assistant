@@ -19,14 +19,20 @@ button.big{background:#0b6e5d;color:#fff;border:0;border-radius:14px;padding:12p
 .card{border:1px solid #cfe0da;border-radius:14px;padding:10px;margin-top:8px;background:#f7fbfa}
 .card a{display:inline-block;background:#0b6e5d;color:#fff;text-decoration:none;border-radius:10px;padding:8px 16px;margin-top:6px}
 img.prev{max-width:100%;border-radius:12px;margin-top:8px}progress{width:100%}
+#attachBar{display:none;max-width:820px;margin:0 auto 8px;gap:8px;flex-wrap:wrap}
+.chip{display:flex;align-items:center;gap:8px;background:#eef3f1;border:1px solid #cfe0da;border-radius:14px;padding:6px 10px;max-width:100%}
+.chip img{width:52px;height:52px;object-fit:cover;border-radius:10px}
+.chip .nm{font-size:14px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{border:0;background:#fff;border-radius:50%;width:28px;height:28px;cursor:pointer;font-size:15px}
+#attachHint{max-width:820px;margin:0 auto 6px;font-size:14px;color:#0b6e5d;display:none}
 </style></head><body>
 <header>🤖 مساعدي الشخصي</header><div id="chat"></div>
 <div id="menu"><button id="mUpload">📎 ارفع ملفات</button><button id="mRec">🎙️ سجّل ريكورد</button><button id="mCam">📷 كاميرا</button><button id="mYt">▶️ فيديو يوتيوب</button><button id="mBrain">🧠 إعدادات المخ المحلي</button><button id="mCloud">☁️ السيرفر السحابي</button><button id="mRE">🏢 مستشار عقارات</button><button id="mWorker">🖥️ جهاز الكلود</button></div>
 <div id="modal"><div id="box"><h3>تسجيل ريكورد جديد</h3><div id="dot"></div><div id="prev"></div><p>الريكورد هيتضاف لرسالتك</p><button id="mStart" class="primary">ابدأ التسجيل</button><button id="mStop" style="display:none">وقّف التسجيل</button><button id="mAgain" style="display:none">عيد التسجيل</button><button id="mAdd" class="primary" style="display:none">ضيفه للرسالة</button><button id="mClose">إغلاق</button></div></div>
-<div id="bar"><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
+<div id="bar"><div id="attachHint">الملف جاهز ومش هيتبعت غير لما تدوس «ابعت» — اكتب عايز أعمل فيه إيه الأول 👇</div><div id="attachBar"></div><div class="row"><button class="big" id="plus">➕</button><input type="file" id="file" hidden multiple><input type="text" id="inp" placeholder="اكتب عايز إيه..."><button class="big" id="send">ابعت</button></div></div>
 <script>
 const chat=document.getElementById('chat'),inp=document.getElementById('inp');
-let lastPick={},pending=null,activePending=null,lastImage=null,lastFileText='',lastMediaFile=null,queue=Promise.resolve();
+let lastPick={},pending=null,activePending=null,lastImage=null,lastFileText='',lastMediaFile=null,queue=Promise.resolve(),stagedFiles=[];
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){localStorage.setItem(k,JSON.stringify(v))}};
 function pick(key,arr){let i;do{i=Math.floor(Math.random()*arr.length)}while(arr.length>1&&i===lastPick[key]);lastPick[key]=i;return arr[i];}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -39,6 +45,9 @@ function confirmDelete(pair){const keep=prompt('أمسح الرسالة وردي
  if(keep===null)return;if(keep.trim()){const m=store.get('memory',[]);m.push(keep.trim());store.set('memory',m);}
  if(pair){pair.userEl&&pair.userEl.remove();pair.botEl&&pair.botEl.remove();}}
 function add(t,who,pair){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;chat.appendChild(d);addTools(d,pair||{},who==='bot');scroll();return d;}
+function normQ(q){return String(q||'').replace(/[\u064B-\u0652]/g,'').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/إ|أ|آ/g,'ا').replace(/ؤ/g,'و').replace(/ئ/g,'ي');}
+function isImageOp(q){const n=normQ(q);
+ return /(علي|على|زود|حسن|تحسين|ارفع).{0,12}(الجوده|جوده الصوره)|غير الخلفيه|بدل الخلفيه|شيل الخلفيه|قص مربع|اكتب عليها|عدل الصوره|حسن الصوره|نضف الصوره/.test(n);}
 function guessLabel(q){q=q||'';
  if(/جدول/.test(q)&&/الساعة|أخبار/.test(q))return 'بيجدول الشغل على السيرفر السحابي…';
  if(/جدول/.test(q))return 'بيجهّز الجدول في ملف مؤطّر…';
@@ -49,7 +58,7 @@ function guessLabel(q){q=q||'';
  if(/تعليق صوتي|تعليق صوتى/.test(q))return 'بيسجّل التعليق الصوتي…';
  if(/مونتاج|قص الفيديو/.test(q))return 'بيعمل مونتاج على جهاز الكلود…';
  if(/فرّغ|تفريغ/.test(q))return 'بيفرّغ على جهاز الكلود…';
- if(/صورة|خلفية|جودة/.test(q))return 'بيشتغل على الصورة…';
+ if(/صورة|خلفية|جودة|الجوده/.test(normQ(q)))return 'بيشتغل على الصورة…';
  if(/ابحث|أخبار|اخبار|دور على/.test(q))return 'بيبحث دلوقتي…';
  if(/عقار|شقة|فيلا|إيجار|تمليك|مدينتي|الرحاب/.test(q))return 'بيفرز الإعلانات…';
  if(/فيديو|youtube|youtu/.test(q))return 'بيحلل الفيديو…';
@@ -161,10 +170,9 @@ async function analyzeFile(f){const ext=(f.name.split('.').pop()||'').toLowerCas
   info+='\nالمدة: '+Math.round(el.duration||0)+' ثانية';return {text:info,node:el};}
  else{info+='\nSHA-256: '+(await sha256(buf));}
  return info;}
-function imageOp(q,pair){if(!lastImage)return reply('ارفع الصورة الأول يا صاحبي من ➕، وبعدين قولي أعمل فيها إيه.',pair);
- return taskReply('بيشتغل على الصورة',['بيقرأ الصورة','بيطبق التعديل','بيجهّز التنزيل'],async()=>{
+async function canvasImageResult(q){
   const img=lastImage.img;let w=img.naturalWidth,h=img.naturalHeight;const square=/مربع/.test(q);
-  if(square){w=h=Math.min(w,h);}const scale=/علّي الجودة|علي الجودة|جودة/.test(q)?Math.min(2,2048/Math.max(w,h)):1;
+  if(square){w=h=Math.min(w,h);}const scale=/جوده/.test(normQ(q))?Math.min(2,2048/Math.max(w,h)):1;
   const c=document.createElement('canvas');c.width=w*scale;c.height=h*scale;const ctx=c.getContext('2d');
   if(/خلفية/.test(q)){ctx.fillStyle=/أسود|اسود/.test(q)?'#111':/أزرق|ازرق/.test(q)?'#2a6fdb':'#ffffff';ctx.fillRect(0,0,c.width,c.height);
    if(/ضباب|blur/.test(q))ctx.filter='blur(8px) brightness(1.1) saturate(1.2)';}
@@ -176,7 +184,9 @@ function imageOp(q,pair){if(!lastImage)return reply('ارفع الصورة ال�
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.92));
   const wrap=document.createElement('div');const prev=document.createElement('img');prev.className='prev';prev.src=URL.createObjectURL(blob);
   wrap.append(prev,downloadCard('صورة-معدلة.jpg',blob));
-  return {text:'خلصت يا صاحبي، دي النتيجة.',node:wrap};},pair);}
+  return {text:'خلصت يا صاحبي، دي النتيجة.',node:wrap};}
+function imageOp(q,pair){if(!lastImage)return reply('ارفع الصورة الأول يا صاحبي من ➕، وبعدين قولي أعمل فيها إيه.',pair);
+ return taskReply('بيشتغل على الصورة',['بيقرأ الصورة','بيطبق التعديل','بيجهّز التنزيل'],()=>canvasImageResult(q),pair);}
 
 /* ---------- جهاز الكلود (أدوات تقيلة بره جهازك) ---------- */
 /* بيكلم نسختين: Gradio Space المجانية (queue API) وFastAPI/Docker القديمة.
@@ -320,8 +330,10 @@ async function workerImageOp(q,pair){
   const bg=/خلفية/.test(q);
   const mode=/شفاف/.test(q)?'transparent':/أبيض|ابيض|أسود|اسود|أزرق|ازرق/.test(q)?'color':'studio';
   const color=/أسود|اسود/.test(q)?'#111111':/أزرق|ازرق/.test(q)?'#2a6fdb':'#ffffff';
-  const res=bg?await workerTool('bg_remove',[{__file:file,name:'photo.jpg'},mode,color])
-              :await workerTool('enhance',[{__file:file,name:'photo.jpg'},2]);
+  let res;try{res=bg?await workerTool('bg_remove',[{__file:file,name:'photo.jpg'},mode,color])
+              :await workerTool('enhance',[{__file:file,name:'photo.jpg'},2]);}
+  catch(e){const fb=await canvasImageResult(q);
+   return {text:'جهاز الكلود ما ردش يا صاحبي، عملتها لك هنا على طول. '+fb.text,node:fb.node};}
   const blob=res.blob;const name=bg?'خلفية-جديدة.jpg':'صورة-محسنة.jpg';
   const wrap=document.createElement('div');const prev=document.createElement('img');
   prev.className='prev';prev.src=URL.createObjectURL(blob);
@@ -440,6 +452,8 @@ function logLearn(q,pair){if(store.get('learnAuto',true)===false)return;
  const log=store.get('learnLog',[]);log.push({q,at:new Date().toISOString()});
  store.set('learnLog',log.slice(-200));}
 async function process(q,pair,p){
+ if(isImageOp(q)&&!/مربع|اكتب عليها/.test(normQ(q))&&workerCfg()&&lastImage)return workerImageOp(q,pair);
+ if(isImageOp(q))return imageOp(q,pair);
  const now=new Date();
  if(/الساعه كام|الساعة كام|الوقت كام|كام الساعة/.test(q))
   return reply('الساعة '+now.toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'})+' يا صاحبي.',pair);
@@ -560,18 +574,54 @@ async function process(q,pair,p){
  if(/ملف ورد|ملف وورد|شيت|إكسيل|اكسيل|بوربوينت|باوربوينت|جدول|pdf/i.test(q))return office(q,pair);
  if(/فرّغ|فرغ|تفريغ|اكتب اللي اتقال/.test(q)&&workerCfg())return workerTranscribe(q,pair);
  if(/مونتاج|قص الفيديو|اجمع الفيديو/.test(q)&&workerCfg())return workerMontage(q,pair);
- if(/علّي الجودة|علي الجودة|غير الخلفية|قص مربع|اكتب عليها|عدّل الصورة|عدل الصورة/.test(q))return (workerCfg()&&lastImage&&!/مربع|اكتب عليها/.test(q))?workerImageOp(q,pair):imageOp(q,pair);
  if(/ابحث عن|دور على|أخبار|اخبار/.test(q))return searchReply(q,pair);
  if(/ازيك|عامل ايه|اخبارك|سلام/.test(q))return reply(pick('hi',['أنا تمام يا صاحبي، إنت عامل إيه؟ قولي محتاج إيه وأنا معاك.','الحمد لله يا صاحبي، زي الفل. إنت أخبارك إيه النهاردة؟','تمام التمام يا صاحبي، كنت مستنيك. عامل إيه؟','بخير يا صاحبي، وإنت عامل إيه؟ في حاجة أعملها لك؟','أنا جاهز يا صاحبي، إنت عامل إيه؟ قولي نبدأ منين.']),pair);
  const brain=await brainReply(q,pair);if(brain)return brain;
  reply(pick('gen',['تمام يا صاحبي، فهمت عليك: ','وصلت يا صاحبي: ','حاضر يا صاحبي، شغال على: ','أيوه يا صاحبي، قصدك: ','ماشي يا صاحبي، خليني أظبط لك: '])+q+'\nلو عايز رد أذكى، اربط المخ المحلي من ➕ أو قولي «ابحث عن» وأنا أدور لك.',pair);}
-document.getElementById('send').onclick=()=>{if(inp.value.trim()){handle(inp.value.trim());inp.value='';}};
-inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('send').click();};
-document.getElementById('file').onchange=e=>{for(const f of e.target.files){
- const pair={q:f.name};pair.userEl=add('📎 '+f.name,'me',pair);
- const p=createPending(pair,'بيحلل الملف…');
+function renderStaged(){const bar=document.getElementById('attachBar'),hint=document.getElementById('attachHint');
+ bar.innerHTML='';bar.style.display=stagedFiles.length?'flex':'none';
+ hint.style.display=stagedFiles.length?'block':'none';
+ inp.placeholder=stagedFiles.length?'اكتب عايز أعمل في الملف إيه وبعدين دوس ابعت…':'اكتب عايز إيه...';
+ stagedFiles.forEach((f,i)=>{const chip=document.createElement('div');chip.className='chip';
+  if(f.type.startsWith('image')){const im=document.createElement('img');im.src=URL.createObjectURL(f);chip.appendChild(im);}
+  else{const ic=document.createElement('span');ic.textContent=f.type.startsWith('video')?'🎬':f.type.startsWith('audio')?'🎙️':'📎';chip.appendChild(ic);}
+  const nm=document.createElement('span');nm.className='nm';nm.textContent=f.name+' ('+Math.max(1,Math.round(f.size/1024))+' كيلوبايت)';chip.appendChild(nm);
+  const x=document.createElement('button');x.textContent='✕';x.title='شيل الملف';
+  x.onclick=()=>{stagedFiles.splice(i,1);renderStaged();};chip.appendChild(x);bar.appendChild(chip);});
+ if(stagedFiles.length)inp.focus();}
+async function loadLastImage(f){const url=URL.createObjectURL(f);const img=new Image();
+ await new Promise(r=>{img.onload=r;img.onerror=r;img.src=url;});
+ lastImage={img,url,name:f.name,file:f};return lastImage;}
+function sendStaged(caption){const files=stagedFiles.slice();stagedFiles=[];renderStaged();
+ const pair={q:caption||files.map(f=>f.name).join('، ')};
+ pair.userEl=add(caption||('📎 '+files.map(f=>f.name).join('، ')),'me',pair);
+ files.forEach(f=>{if(f.type.startsWith('image')){const im=document.createElement('img');
+   im.className='prev';im.src=URL.createObjectURL(f);pair.userEl.appendChild(document.createElement('br'));pair.userEl.appendChild(im);}});
+ const p=createPending(pair,guessLabel(caption));
  queue=queue.then(async()=>{if(p.cancelled)return;activePending=p;pending=p;
-  await taskReply('بيحلل الملف',['بيقرأ الملف','بيفحص المحتوى'],()=>analyzeFile(f),pair);});}e.target.value='';};
+  for(const f of files){
+   if(f.type.startsWith('image'))await loadLastImage(f);
+   if(f.type.startsWith('audio')||f.type.startsWith('video'))lastMediaFile=f;
+   if(caption&&isImageOp(caption)&&f.type.startsWith('image')){
+    if(workerCfg()&&!/مربع|اكتب عليها/.test(normQ(caption)))await workerImageOp(caption,pair);
+    else await imageOp(caption,pair);}
+   else if(caption&&/فرّغ|فرغ|تفريغ/.test(caption)&&workerCfg())await workerTranscribe(caption,pair);
+   else if(caption&&/مونتاج|قص الفيديو/.test(caption)&&workerCfg())await workerMontage(caption,pair);
+   else await taskReply('بيحلل الملف',['بيقرأ الملف','بيفحص المحتوى'],async()=>{
+     const out=await analyzeFile(f);
+     if(caption&&typeof out==='string')return 'طلبك: «'+caption+'»\n'+out;
+     if(caption&&out&&out.text)out.text='طلبك: «'+caption+'»\n'+out.text;
+     return out;},pair);
+   /* بعد أول ملف، أي ملف تاني ياخد pending جديد */
+   if(files.length>1&&f!==files[files.length-1]){const np=createPending(pair,guessLabel(caption));activePending=np;pending=np;}
+  }});}
+document.getElementById('send').onclick=()=>{const t=inp.value.trim();
+ if(stagedFiles.length){inp.value='';sendStaged(t);}
+ else if(t){handle(t);inp.value='';}};
+inp.onkeydown=e=>{if(e.key==='Enter')document.getElementById('send').click();};
+document.getElementById('file').onchange=e=>{/* ما يتبعتش لوحده: يستنى تعليقك ودوسة ابعت */
+ for(const f of e.target.files)stagedFiles.push(f);
+ e.target.value='';renderStaged();};
 /* reminders check */
 setInterval(()=>{const rems=store.get('reminders',[]);const due=rems.filter(r=>r.at<=Date.now());
  if(due.length){store.set('reminders',rems.filter(r=>r.at>Date.now()));
