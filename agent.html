@@ -1,13 +1,20 @@
 <!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>El fnann — الوكيل</title>
-<style>body{font-family:system-ui;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}main{max-width:640px;margin:auto}h1{font-size:22px}#log{background:#1e293b;border-radius:12px;padding:12px;min-height:300px;white-space:pre-wrap}input,button{font-size:16px;padding:12px;border-radius:10px;border:0}input{width:75%}button{background:#f59e0b;color:#111;font-weight:700}.row{display:flex;gap:8px;margin-top:10px}</style>
-<main><h1>El fnann — وكيلك</h1><div id="log">أهلًا بيك. اكتب رسالتك أو هدفك.</div>
-<div class="row"><input id="m" placeholder="اكتب هنا"><button onclick="send()">ابعت</button></div>
-<div class="row"><input id="c" placeholder="كود الدخول (للأوامر التقيلة)"><button onclick="goal()">نفذ هدف</button></div></main>
+<title>El fnann</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#0b141a;color:#e9edef;height:100dvh;display:flex;flex-direction:column}
+header{background:#1f2c34;padding:14px 16px;font-weight:700;font-size:18px}
+#log{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:80%;padding:10px 14px;border-radius:12px;white-space:pre-wrap;line-height:1.6}
+.me{align-self:flex-start;background:#005c4b}.bot{align-self:flex-end;background:#1f2c34}
+footer{display:flex;gap:8px;padding:12px;background:#1f2c34}
+input{flex:1;padding:14px;border-radius:24px;border:0;font-size:16px;background:#2a3942;color:#fff}
+button{width:52px;height:52px;border-radius:50%;border:0;background:#00a884;color:#fff;font-size:20px}
+</style>
+<header>El fnann — وكيلك</header><div id="log"><div class="msg bot">أهلًا بيك يا باشا، أنا معاك. عايزني أعمل ايه؟</div></div>
+<footer><input id="m" placeholder="اكتب رسالتك" onkeydown="if(event.key=='Enter')send()"><button onclick="send()">➤</button></footer>
 <script>
 const API='https://municipal-rack-plenty-arlington.trycloudflare.com';
-async function post(p,b){const r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return r.json()}
-async function send(){const m=document.getElementById('m').value;log('انت: '+m);const d=await post('/chat',{message:m,code:document.getElementById('c').value});log('الوكيل: '+(d.reply||d.error||JSON.stringify(d)))}
-async function goal(){const m=document.getElementById('m').value;const d=await post('/execute',{goal:m,code:document.getElementById('c').value});log(JSON.stringify(d))}
-function log(t){document.getElementById('log').textContent+='\n'+t}
+function add(t,c){let d=document.createElement('div');d.className='msg '+c;d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+async function send(){let v=m.value.trim();if(!v)return;m.value='';add(v,'me');let w=add('بيفكر…','bot');
+try{let r=await fetch(API+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:v})});let d=await r.json();w.textContent=d.reply||d.error}catch(e){w.textContent='مش قادر أوصل للنموذج دلوقتي، جرب تاني.'}}
 </script></html>
