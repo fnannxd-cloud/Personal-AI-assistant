@@ -17,7 +17,7 @@ button{width:44px;height:44px;border-radius:50%;border:0;background:#111;color:#
 <div id="log"><div class="msg bot">أهلًا بيك يا باشا، أنا معاك. عايزني أعمل ايه؟</div></div>
 <footer><div class="box"><input id="m" placeholder="اكتب رسالتك…" onkeydown="if(event.key=='Enter')send()"><button onclick="send()">↑</button></div></footer>
 <script>
-const API='https://mask-motivation-nickname-mysimon.trycloudflare.com';
+const API='https://fnann-relay.fnannxd-company.workers.dev';
 function add(t,c){let d=document.createElement('div');d.className='msg '+c;d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
 async function send(){let v=m.value.trim();if(!v)return;m.value='';add(v,'me');let w=add('بيفكر…','bot');
 try{let r=await fetch(API+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:v})});let d=await r.json();w.textContent=d.reply||d.error}catch(e){w.textContent='مش قادر أوصل للنموذج دلوقتي، جرب تاني.'}}
