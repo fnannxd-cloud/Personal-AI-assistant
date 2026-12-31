@@ -15,11 +15,12 @@ button{width:44px;height:44px;border-radius:50%;border:0;background:#111;color:#
 </style>
 <header>El fnann</header>
 <div id="log"><div class="msg bot">أهلًا بيك يا باشا، أنا معاك. عايزني أعمل ايه؟</div></div>
-<footer><div class="box" style="margin-bottom:8px"><input id="code" placeholder="كود صاحب النموذج (اختياري)"></div><div class="box"><input id="m" placeholder="اكتب رسالتك…" onkeydown="if(event.key=='Enter')send()"><button onclick="send()">↑</button></div></footer>
+<footer><div class="box" style="margin-bottom:8px"><input id="code" placeholder="كود صاحب النموذج (اختياري)"></div><div class="box"><input id="m" placeholder="اكتب رسالتك…" onkeydown="if(event.key=='Enter')send()"><button onclick="voice()" title="صوت">🎤</button><button onclick="send()">↑</button></div></footer>
 <script>
-const API='https://fnann-relay.fnannxd-company.workers.dev';
+let hist=[];const API='https://fnann-relay.fnannxd-company.workers.dev';
 function render(d,t){let m=(t||'').match(/https:\/\/[^\s]+\.(?:png|jpg|jpeg|webp)[^\s]*|https:\/\/image\.pollinations\.ai\/[^\s]+/);if(m){d.textContent=t.replace(m[0],'').trim();let i=document.createElement('img');i.src=m[0];i.style.maxWidth='100%';i.style.borderRadius='12px';d.appendChild(i)}else d.textContent=t}
 function add(t,c){let d=document.createElement('div');d.className='msg '+c;d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
 async function send(){if(code.value.trim()){localStorage.setItem('owner_code',code.value.trim());code.value='';add('اتحفظ الكود يا باشا','bot')}let v=m.value.trim();if(!v)return;m.value='';add(v,'me');let w=add('بيفكر…','bot');
-try{let r=await fetch(API+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:v,code:localStorage.getItem('owner_code')||''})});let d=await r.json();render(w,d.reply||d.error)}catch(e){w.textContent='مش قادر أوصل للنموذج دلوقتي، جرب تاني.'}}
+try{let r=await fetch(API+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:v,code:localStorage.getItem('owner_code')||'',history:hist.slice(-12).join('\n')})});let d=await r.json();render(w,d.reply||d.error);hist.push('المستخدم: '+v);hist.push('الفنان: '+(d.reply||''))}catch(e){w.textContent='مش قادر أوصل للنموذج دلوقتي، جرب تاني.'}}
+function voice(){let R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert('المتصفح مش بيدعم الصوت');return}let r=new R();r.lang='ar-EG';r.onresult=e=>{m.value=e.results[0][0].transcript;send()};r.start()}
 </script></html>
