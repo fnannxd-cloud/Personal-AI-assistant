@@ -1,0 +1,13 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>El fnann — الوكيل</title>
+<style>body{font-family:system-ui;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}main{max-width:640px;margin:auto}h1{font-size:22px}#log{background:#1e293b;border-radius:12px;padding:12px;min-height:300px;white-space:pre-wrap}input,button{font-size:16px;padding:12px;border-radius:10px;border:0}input{width:75%}button{background:#f59e0b;color:#111;font-weight:700}.row{display:flex;gap:8px;margin-top:10px}</style>
+<main><h1>El fnann — وكيلك</h1><div id="log">أهلًا بيك. اكتب رسالتك أو هدفك.</div>
+<div class="row"><input id="m" placeholder="اكتب هنا"><button onclick="send()">ابعت</button></div>
+<div class="row"><input id="c" placeholder="كود الدخول (للأوامر التقيلة)"><button onclick="goal()">نفذ هدف</button></div></main>
+<script>
+const API=localStorage.getItem('api')||'';
+async function post(p,b){const r=await fetch(API+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});return r.json()}
+async function send(){const m=document.getElementById('m').value;log('انت: '+m);const d=await post('/chat',{message:m,code:document.getElementById('c').value});log('الوكيل: '+(d.reply||d.error||JSON.stringify(d)))}
+async function goal(){const m=document.getElementById('m').value;const d=await post('/execute',{goal:m,code:document.getElementById('c').value});log(JSON.stringify(d))}
+function log(t){document.getElementById('log').textContent+='\n'+t}
+</script></html>
